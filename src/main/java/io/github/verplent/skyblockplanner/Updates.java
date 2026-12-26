@@ -16,8 +16,10 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
@@ -25,7 +27,7 @@ import java.util.function.UnaryOperator;
  * Finds the newest pages of the desktop planner, so that its updates also reach the mod. The mod comes with the pages
  * of one version. A newer one is downloaded from the desktop planner's releases, like the app itself does it.
  */
-public final class Updates {
+public final class Updates implements AutoCloseable {
 	private static final Gson GSON = new Gson();
 	private static final int MAX_SIZE = 200_000_000;
 
@@ -63,6 +65,8 @@ public final class Updates {
 	private final Consumer<State> onChange;
 	private volatile State state;
 	private volatile Pages pages;
+	/** Replaced by an update, but maybe still being read. */
+	private final List<Pages> old = new ArrayList<>();
 
 	/** @param releases where the desktop planner's releases are, or null to never update */
 	public Updates(Path folder, Settings settings, BuiltIn builtIn, InputStream builtInPages, URI releases, Consumer<State> onChange) throws IOException {
@@ -83,9 +87,12 @@ public final class Updates {
 			}
 		}
 		if (pages == null) {
-			// A test build can have other pages with the same version, so they are always written.
-			save(pack(current), builtInPages.readAllBytes());
-			pages = new Pages(pack(current));
+			// A test build can have other pages with the same version. Windows does not replace a file that another
+			// running game reads, so the same pages are not written again.
+			byte[] data = builtInPages.readAllBytes();
+			Path file = pack(current);
+			if (!Files.exists(file) || !sha512(Files.readAllBytes(file)).equals(sha512(data))) save(file, data);
+			pages = new Pages(file);
 		}
 		removeOthers(pack(current));
 		String channel = "actions".equals(settings.get("channel", String.class)) ? "actions" : "releases";
@@ -108,7 +115,9 @@ public final class Updates {
 		String version = state.version;
 		try {
 			// The old file stays open, because its pages are still being shown. The next start removes it.
-			pages = new Pages(pack(version));
+			Pages next = new Pages(pack(version));
+			old.add(pages);
+			pages = next;
 			settings.set("version", version);
 		} catch (IOException e) {
 			set(state -> state.status("error"));
@@ -200,9 +209,20 @@ public final class Updates {
 	private void removeOthers(Path keep) throws IOException {
 		try (var files = Files.newDirectoryStream(folder, "*.{pages,part}")) {
 			for (Path file : files) {
-				if (!file.equals(keep)) Files.deleteIfExists(file);
+				if (file.equals(keep)) continue;
+				try {
+					Files.deleteIfExists(file);
+				} catch (IOException e) {
+					// Windows keeps a file that is still being read. A later start removes it.
+				}
 			}
 		}
+	}
+
+	@Override
+	public synchronized void close() throws IOException {
+		for (Pages replaced : old) replaced.close();
+		pages.close();
 	}
 
 	static String sha512(byte[] data) {

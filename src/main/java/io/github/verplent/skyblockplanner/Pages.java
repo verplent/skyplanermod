@@ -6,7 +6,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /** The pages of the desktop planner, as the file that its releases contain. */
-public final class Pages {
+public final class Pages implements AutoCloseable {
 	private final ZipFile pack;
 
 	public Pages(Path file) throws IOException {
@@ -24,6 +24,11 @@ public final class Pages {
 		try (var in = pack.getInputStream(entry)) {
 			return in.readAllBytes();
 		}
+	}
+
+	@Override
+	public void close() throws IOException {
+		pack.close();
 	}
 
 	public static String type(String name) {

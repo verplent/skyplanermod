@@ -109,6 +109,14 @@ public final class PlannerApp {
 		}
 	}
 
+	void stop() {
+		try {
+			if (updates != null) updates.close();
+		} catch (IOException e) {
+			LOGGER.warn("The planner's pages could not be closed", e);
+		}
+	}
+
 	private static InputStream resource(String name) throws IOException {
 		InputStream in = PlannerApp.class.getResourceAsStream(name);
 		if (in == null) throw new IOException("Missing " + name);

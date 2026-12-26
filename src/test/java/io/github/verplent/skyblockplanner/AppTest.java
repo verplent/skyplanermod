@@ -16,7 +16,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -32,6 +34,7 @@ class AppTest {
 	@TempDir
 	Path folder;
 	private final Map<String, byte[]> online = new HashMap<>();
+	private final List<Updates> opened = new ArrayList<>();
 	private HttpServer releases;
 
 	@BeforeEach
@@ -47,7 +50,8 @@ class AppTest {
 	}
 
 	@AfterEach
-	void stopReleases() {
+	void stopReleases() throws IOException {
+		for (Updates updates : opened) updates.close();
 		releases.stop(0);
 	}
 
@@ -69,8 +73,10 @@ class AppTest {
 
 	private Updates updates() throws IOException {
 		var address = releases.getAddress();
-		return new Updates(folder.resolve("pages"), new Settings(folder.resolve("settings.json")), new Updates.BuiltIn("9.0.5", 3),
+		Updates updates = new Updates(folder.resolve("pages"), new Settings(folder.resolve("settings.json")), new Updates.BuiltIn("9.0.5", 3),
 				new ByteArrayInputStream(pack("built in")), URI.create("http://127.0.0.1:" + address.getPort() + "/"), state -> { });
+		opened.add(updates);
+		return updates;
 	}
 
 	private static String index(Updates updates) throws IOException {

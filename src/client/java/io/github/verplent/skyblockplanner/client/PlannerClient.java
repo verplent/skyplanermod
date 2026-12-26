@@ -39,6 +39,7 @@ public final class PlannerClient implements ClientModInitializer {
 			throw new UncheckedIOException(e);
 		}
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> app.start());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> app.stop());
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(ID, "main"));
 		key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
