@@ -45,10 +45,12 @@ jobs:
 
       - name: Use the planner in the game (Linux)
         if: runner.os == 'Linux'
+        env:
+          SDL_VIDEO_FORCE_EGL: 1 # The virtual screen has no GLX mode that the game accepts.
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libegl-mesa0
+          xvfb-run -a -s "-screen 0 2560x1440x24" ./gradlew runClientGameTest
 
       # GitHub's Windows machines have no graphics card. Mesa draws the game on the processor instead.
       - name: Use the planner in the game (Windows)

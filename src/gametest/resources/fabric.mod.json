@@ -5,6 +5,6 @@
   "name": "SkyBlock Planner Test",
   "environment": "*",
   "entrypoints": {
-    "fabric-client-gametest": ["io.github.verplent.skyblockplanner.gametest.PlannerGameTest"]
+    "fabric-client-gametest": ["io.github.verplent.skyblockplanner.client.PlannerGameTest"]
   }
 }

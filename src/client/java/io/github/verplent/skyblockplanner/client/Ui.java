@@ -2,9 +2,7 @@ package io.github.verplent.skyblockplanner.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import io.github.verplent.skyblockplanner.PlannerData;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -18,84 +16,43 @@ import net.minecraft.resources.Identifier;
 
 /**
  * Draws in the look of the desktop planner. It works in pixels of the window and not in the game's GUI scale, so that
- * letters and round corners are as fine as in the app. {@link #px} turns the app's sizes into pixels.
+ * letters and round corners are as fine as in the app. {@link #px} turns the app's sizes into pixels. The planner
+ * itself is drawn by {@link PageView}.
  */
 final class Ui {
-	static final int BACKGROUND = 0xFF101011;
-	static final int SIDE = 0xFF141416;
 	static final int CARD = 0xFF19191B;
-	static final int RAISED = 0xFF212124;
-	static final int HOVERED = 0xFF2A2A2E;
 	static final int EDGE = 0xFF303034;
 	static final int TEXT = 0xFFF1F1F3;
 	static final int MUTED = 0xFFA5A5AD;
 	static final int ACCENT = 0xFFFF8B38;
-	static final int ACCENT_SOFT = 0xFF4A2A19;
-	static final int ON_ACCENT = 0xFF1A1009;
-	static final int GOLD = 0xFFFFB479;
 	static final int DONE = 0xFF66EF77;
 
 	private static final int ICON = 48;
 	private static final int ICON_COLUMNS = 60;
 	private static final int ICON_WIDTH = ICON * ICON_COLUMNS;
-	/** The icons before those of the items: Overview, Item library and Catacombs. */
-	private static final int PAGE_ICONS = 3;
 	private static final Identifier ICONS = id("textures/icons.png");
-	private static final Identifier LOGO = id("textures/logo.png");
 
 	private static final Map<Integer, Identifier> DISCS = new HashMap<>();
 	private static final Map<String, Style> FONTS = new HashMap<>();
 	private static Map<String, Integer> icons;
 	private static int iconHeight;
 
-	record Rect(int x, int y, int width, int height) {
-		boolean has(double px, double py) {
-			return px >= x && py >= y && px < x + width && py < y + height;
-		}
-
-		Rect cut(Rect other) {
-			int left = Math.max(x, other.x);
-			int top = Math.max(y, other.y);
-			return new Rect(left, top, Math.max(0, Math.min(x + width, other.x + other.width) - left),
-					Math.max(0, Math.min(y + height, other.y + other.height) - top));
-		}
-	}
-
-	private record Zone(Rect rect, String label, Runnable action) {
-	}
-
 	private final GuiGraphicsExtractor graphics;
 	private final Font font;
-	private final int guiScale;
 	private final float scale;
-	private final double mouseX;
-	private final double mouseY;
-	private final List<Zone> zones = new ArrayList<>();
-	private Rect clip;
-	/** Covers what is below it, like the search results. */
-	private Rect cover;
 	final int width;
 	final int height;
 
 	/** Everything between this and {@link #end} is in pixels of the window. */
-	Ui(GuiGraphicsExtractor graphics, PlannerData data, double mouseX, double mouseY) {
+	Ui(GuiGraphicsExtractor graphics) {
 		Minecraft client = Minecraft.getInstance();
 		this.graphics = graphics;
 		this.font = client.font;
-		this.guiScale = client.getWindow().getGuiScale();
 		this.width = client.getWindow().getWidth();
 		this.height = client.getWindow().getHeight();
-		this.scale = scaleFor(width, height);
-		this.mouseX = mouseX;
-		this.mouseY = mouseY;
-		this.clip = new Rect(0, 0, width, height);
-		if (icons == null) {
-			icons = new HashMap<>();
-			for (String name : data.items().keySet()) icons.put(name, PAGE_ICONS + icons.size());
-			iconHeight = Math.ceilDiv(PAGE_ICONS + icons.size(), ICON_COLUMNS) * ICON;
-		}
+		this.scale = scaleFor(height);
 		graphics.pose().pushMatrix();
-		graphics.pose().scale(1f / guiScale);
+		graphics.pose().scale(1f / client.getWindow().getGuiScale());
 	}
 
 	void end() {
@@ -103,9 +60,9 @@ final class Ui {
 	}
 
 	/** There are only fonts for these sizes, see scripts/make-assets.py. */
-	private static float scaleFor(int width, int height) {
+	private static float scaleFor(int height) {
 		for (float scale : new float[] {3, 2, 1.5f}) {
-			if (height >= 640 * scale && width >= 960 * scale) return scale;
+			if (height >= 1080 * scale) return scale;
 		}
 		return 1;
 	}
@@ -116,11 +73,6 @@ final class Ui {
 
 	int px(double size) {
 		return (int) Math.round(size * scale);
-	}
-
-	/** The window in the app's sizes. */
-	int logicalWidth() {
-		return (int) (width / scale);
 	}
 
 	// ---- Shapes ----
@@ -172,14 +124,6 @@ final class Ui {
 		round(x + line, y + line, w - 2 * line, h - 2 * line, radius - line, color);
 	}
 
-	void card(int x, int y, int w, int h) {
-		box(x, y, w, h, px(12), CARD, EDGE);
-	}
-
-	void line(int x, int y, int w) {
-		fill(x, y, w, Math.max(1, (int) scale), EDGE);
-	}
-
 	void progress(int x, int y, int w, double share) {
 		int h = px(6);
 		round(x, y, w, h, h / 2, 0xFF2A2A2F);
@@ -206,42 +150,12 @@ final class Ui {
 		return x + font.width(styled);
 	}
 
-	void textRight(String text, int right, int middle, int size, boolean bold, int color) {
-		text(text, right - textWidth(text, size, bold), middle, size, bold, color);
-	}
-
 	/** Shortens the text with an ellipsis when it is too wide. */
 	String cut(String text, int space, int size, boolean bold) {
 		if (textWidth(text, size, bold) <= space) return text;
 		int length = text.length();
 		while (length > 1 && textWidth(text.substring(0, length).stripTrailing() + "…", size, bold) > space) length--;
 		return text.substring(0, length).stripTrailing() + "…";
-	}
-
-	/** A small label with a colored edge, like EPIC. Returns where it ends. */
-	int badge(String text, int x, int middle, int color) {
-		int w = textWidth(text, 12, true) + px(12);
-		int h = px(19);
-		box(x, middle - h / 2, w, h, px(5), mix(color, CARD, 0.08), mix(color, CARD, 0.45));
-		text(text, x + px(6), middle, 12, true, color);
-		return x + w;
-	}
-
-	/** A pill, like Crafting. Returns where it ends. */
-	int tag(String text, int x, int y, boolean accent) {
-		int w = textWidth(text, 12, false) + px(20);
-		int h = px(25);
-		box(x, y, w, h, h / 2, accent ? mix(ACCENT, BACKGROUND, 0.12) : RAISED, accent ? mix(ACCENT, BACKGROUND, 0.55) : EDGE);
-		text(text, x + px(10), y + h / 2, 12, false, accent ? GOLD : 0xFFCFCFD5);
-		return x + w;
-	}
-
-	static int mix(int color, int base, double share) {
-		int result = 0xFF;
-		for (int shift = 16; shift >= 0; shift -= 8) {
-			result = result << 8 | (int) Math.round((color >> shift & 0xFF) * share + (base >> shift & 0xFF) * (1 - share));
-		}
-		return result;
 	}
 
 	static int tier(String tier) {
@@ -259,92 +173,15 @@ final class Ui {
 
 	// ---- Pictures ----
 
-	void icon(String item, int x, int y, int size) {
+	void icon(PlannerData data, String item, int x, int y, int size) {
+		if (icons == null) {
+			icons = new HashMap<>();
+			for (String name : data.items().keySet()) icons.put(name, icons.size());
+			iconHeight = Math.ceilDiv(icons.size(), ICON_COLUMNS) * ICON;
+		}
 		Integer index = icons.get(item);
-		if (index != null) icon(index, x, y, size);
-	}
-
-	/** @param index 0 for Overview, 1 for the item library, 2 for the Catacombs */
-	void icon(int index, int x, int y, int size) {
+		if (index == null) return;
 		graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS, x, y, index % ICON_COLUMNS * ICON, index / ICON_COLUMNS * ICON,
 				size, size, ICON, ICON, ICON_WIDTH, iconHeight, -1);
-	}
-
-	void logo(int x, int y, int size) {
-		graphics.blit(RenderPipelines.GUI_TEXTURED, LOGO, x, y, 0, 0, size, size, 128, 128, 128, 128, -1);
-	}
-
-	// ---- Mouse ----
-
-	void clip(int x, int y, int w, int h) {
-		clip = new Rect(x, y, w, h);
-		// The game cuts in its own scale, so this can be off by less than one GUI pixel.
-		graphics.enableScissor(x, y, x + w, y + h);
-	}
-
-	void unclip() {
-		graphics.disableScissor();
-		clip = new Rect(0, 0, width, height);
-	}
-
-	boolean visible(int y, int h) {
-		return y + h > clip.y && y < clip.y + clip.height;
-	}
-
-	void cover(Rect rect) {
-		cover = rect;
-	}
-
-	void uncover() {
-		cover = null;
-	}
-
-	boolean hovered(int x, int y, int w, int h) {
-		return new Rect(x, y, w, h).cut(clip).has(mouseX, mouseY) && (cover == null || !cover.has(mouseX, mouseY));
-	}
-
-	/** Runs the action on a click there, and returns if the mouse is over it. */
-	boolean zone(int x, int y, int w, int h, Runnable action) {
-		return zone(null, x, y, w, h, action);
-	}
-
-	/** @param label what the zone says, for {@link #find} */
-	boolean zone(String label, int x, int y, int w, int h, Runnable action) {
-		zones.add(new Zone(new Rect(x, y, w, h).cut(clip), label, action));
-		return hovered(x, y, w, h);
-	}
-
-	/** A button as wide as its text. Returns where it ends. */
-	int button(String text, int x, int y, boolean primary, Runnable action) {
-		int w = textWidth(text, 14, true) + px(28);
-		int h = px(36);
-		boolean over = zone(text, x, y, w, h, action);
-		if (primary) round(x, y, w, h, px(9), over ? GOLD : ACCENT);
-		else box(x, y, w, h, px(9), over ? HOVERED : RAISED, EDGE);
-		text(text, x + px(14), y + h / 2, 14, true, primary ? ON_ACCENT : TEXT);
-		return x + w;
-	}
-
-	int buttonWidth(String text) {
-		return textWidth(text, 14, true) + px(28);
-	}
-
-	/** What was drawn last is on top, so it gets the click. */
-	boolean click(double x, double y) {
-		for (Zone zone : zones.reversed()) {
-			if (zone.rect.has(x, y)) {
-				zone.action.run();
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** The middle of the zone with this label in pixels of the window, or null. */
-	double[] find(String label) {
-		for (Zone zone : zones) {
-			if (label.equals(zone.label)) return new double[] {zone.rect.x + zone.rect.width / 2.0, zone.rect.y + zone.rect.height / 2.0};
-		}
-		return null;
 	}
 }

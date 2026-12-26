@@ -7,11 +7,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** The planner's data. scripts/export-data.js writes the JSON from the desktop planner. */
@@ -46,34 +43,20 @@ public final class PlannerData {
 		}
 	}
 
-	public record Floor(String name, String boss, int combat, int catacombs) {
-	}
-
 	private record ItemFile(int format, Map<String, Item> items) {
 	}
 
-	private record CatacombsFile(int format, List<Floor> floors, List<Long> levels) {
-	}
-
 	private final Map<String, Item> items;
-	private final List<Floor> floors;
-	private final List<Long> levels;
-	private final List<String> craftable;
 
-	private PlannerData(ItemFile items, CatacombsFile catacombs) {
-		if (items.format != FORMAT || catacombs.format != FORMAT) {
+	private PlannerData(ItemFile items) {
+		if (items.format != FORMAT) {
 			throw new JsonParseException("The planner data has another format than this version reads");
 		}
 		this.items = items.items;
-		this.floors = catacombs.floors;
-		this.levels = catacombs.levels;
-		this.craftable = this.items.entrySet().stream()
-				.filter(entry -> !entry.getValue().recipes().isEmpty())
-				.map(Map.Entry::getKey).toList();
 	}
 
 	public static PlannerData load() {
-		return new PlannerData(read("items.json", ItemFile.class), read("catacombs.json", CatacombsFile.class));
+		return new PlannerData(read("items.json", ItemFile.class));
 	}
 
 	private static <T> T read(String file, Class<T> type) {
@@ -87,31 +70,6 @@ public final class PlannerData {
 
 	public Map<String, Item> items() {
 		return items;
-	}
-
-	public List<Floor> floors() {
-		return floors;
-	}
-
-	/** The Catacombs XP from level 0 up to the given level. */
-	public long catacombsXp(int level) {
-		return levels.stream().limit(level).mapToLong(Long::longValue).sum();
-	}
-
-	/** Every item with a recipe whose name has all the words, names that start with the text first. */
-	public List<String> search(String text) {
-		String query = text.toLowerCase(Locale.ROOT).trim();
-		if (query.isEmpty()) return craftable;
-		String[] words = query.split("\\s+");
-		List<String> found = new ArrayList<>();
-		for (String name : craftable) {
-			String lower = name.toLowerCase(Locale.ROOT);
-			boolean all = true;
-			for (String word : words) all &= lower.contains(word);
-			if (all) found.add(name);
-		}
-		found.sort(Comparator.comparing((String name) -> !name.toLowerCase(Locale.ROOT).startsWith(query)));
-		return found;
 	}
 
 	/**

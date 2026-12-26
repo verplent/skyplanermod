@@ -1,6 +1,6 @@
-"""Makes the mod's icons, logo and fonts from the desktop planner and the Inter font.
+"""Makes the mod's icons and fonts from the desktop planner and the Inter font.
 
-    pip install pillow fonttools
+    pip install pillow
     npm install --no-save playwright
     node scripts/read-icons.js ../skyblock-planner build/icons.json
     python scripts/make-assets.py ../skyblock-planner /usr/share/fonts/opentype/inter build/icons.json
@@ -13,11 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-from fontTools import subset
-from fontTools.pens.cu2quPen import Cu2QuPen
-from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import newTable
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 planner, inter = Path(sys.argv[1]), Path(sys.argv[2])
 root = Path(__file__).parent.parent
@@ -56,8 +52,7 @@ def picture(source):
 
 
 items = json.loads((data / 'items.json').read_text('utf-8'))['items']
-# The first three icons are the pages in the sidebar, then the items in their order.
-cells = [picture(source) for source in found['pages'] + found['items']]
+cells = [picture(source) for source in found]
 rows = -(-len(cells) // COLUMNS)
 atlas = Image.new('RGBA', (COLUMNS * CELL, rows * CELL))
 for i, image in enumerate(cells):
@@ -66,48 +61,34 @@ for i, image in enumerate(cells):
 atlas.save(assets / 'textures/icons.png', optimize=True)
 print(f'{len(cells)} icons, {atlas.size}')
 
-picture(found['logo']).convert('RGB').resize((128, 128), Image.Resampling.LANCZOS).save(assets / 'textures/logo.png', optimize=True)
 
-def to_truetype(font):
-    """The game only reads fonts with TrueType outlines."""
-    names = font.getGlyphOrder()
-    source = font.getGlyphSet()
-    glyphs = {}
-    for name in names:
-        pen = TTGlyphPen(None)
-        source[name].draw(Cu2QuPen(pen, 1.0, reverse_direction=True))
-        glyphs[name] = pen.glyph()
-    del font['CFF ']
-    font['loca'] = newTable('loca')
-    font['glyf'] = glyf = newTable('glyf')
-    glyf.glyphOrder, glyf.glyphs = names, glyphs
-    for name in names:
-        glyphs[name].recalcBounds(glyf)
-        font['hmtx'][name] = (font['hmtx'][name][0], getattr(glyphs[name], 'xMin', 0))
-    limits = font['maxp']
-    limits.tableVersion = 0x00010000
-    for field in ('maxPoints', 'maxContours', 'maxTwilightPoints', 'maxStorage', 'maxFunctionDefs', 'maxInstructionDefs', 'maxStackElements',
-                  'maxSizeOfInstructions', 'maxComponentElements', 'maxComponentDepth', 'maxCompositePoints', 'maxCompositeContours'):
-        setattr(limits, field, 0)
-    limits.maxZones = 1
-    font['post'].formatType = 3.0
-    font.sfntVersion = '\000\001\000\000'
-
-
-# One font file per pixel size, because the game draws letters sharp only at the size they were made for.
-text = {chr(c) for c in range(32, 127)} | set('×·→←✓–—’…•') | {c for name in items for c in name}
+# Bitmap fonts, one per pixel size, so that the letters are sharp. The game's own support for font files uses FreeType,
+# which can crash the game on Linux when it quits.
+ROW = 32
+letters = sorted({chr(c) for c in range(33, 127)} | set('×…–—’') | {c for name in items for c in name if c != ' '})
+rows = [''.join(letters[i:i + ROW]).ljust(ROW, '\0') for i in range(0, len(letters), ROW)]
+(assets / 'textures/font').mkdir(exist_ok=True)
 (assets / 'font').mkdir(exist_ok=True)
-for weight in ('Regular', 'SemiBold'):
-    options = subset.Options(layout_features=['kern'], notdef_outline=True)
-    font = subset.load_font(str(inter / f'Inter-{weight}.otf'), options)
-    subsetter = subset.Subsetter(options)
-    subsetter.populate(text=''.join(text))
-    subsetter.subset(font)
-    to_truetype(font)
-    font.save(assets / f'font/inter-{weight.lower()}.ttf')
-for weight, sizes in (('regular', (12, 14)), ('semibold', (12, 14, 16, 26))):
-    for size in {round(size * scale) for size in sizes for scale in (1, 1.5, 2, 3)}:
-        (assets / f'font/{weight}_{size}.json').write_text(json.dumps({'providers': [
-            {'type': 'ttf', 'file': f'skyblock-planner:inter-{weight}.ttf', 'size': size, 'oversample': 1},
+for name, weight, normal in (('regular', 'Regular', 12), ('semibold', 'SemiBold', 12), ('semibold', 'SemiBold', 14)):
+    for size in (round(normal * scale) for scale in (1, 1.5, 2, 3)):
+        font = ImageFont.truetype(str(inter / f'Inter-{weight}.otf'), size)
+        ascent, descent = font.getmetrics()
+        width, height = 2 * size, ascent + descent
+        sheet = Image.new('RGBA', (ROW * width, len(rows) * height))
+        for y, row in enumerate(rows):
+            for x, letter in enumerate(row.rstrip('\0')):
+                cell = Image.new('L', (width, height))
+                ImageDraw.Draw(cell).text((0, 0), letter, 255, font)
+                # The game makes a letter one wider than what it can see of it. This pixel is too faint for anyone else.
+                end = max(0, round(font.getlength(letter)) - 2)
+                cell.putpixel((end, 0), max(1, cell.getpixel((end, 0))))
+                white = Image.new('RGBA', (width, height), 'white')
+                white.putalpha(cell)
+                sheet.paste(white, (x * width, y * height))
+        file = f'{name}_{size}'
+        sheet.save(assets / f'textures/font/{file}.png', optimize=True)
+        (assets / f'font/{file}.json').write_text(json.dumps({'providers': [
+            {'type': 'space', 'advances': {' ': round(font.getlength(' '))}},
+            {'type': 'bitmap', 'file': f'skyblock-planner:font/{file}.png', 'height': height, 'ascent': ascent, 'chars': rows},
             {'type': 'reference', 'id': 'minecraft:default'},
         ]}, indent=1) + '\n')

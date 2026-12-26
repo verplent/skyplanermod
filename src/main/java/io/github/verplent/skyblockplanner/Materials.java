@@ -19,15 +19,6 @@ public final class Materials {
 
 	/** @param missing the raw materials that the player still has to get */
 	public record Plan(Node root, Map<String, Long> missing) {
-		/** How much of the raw materials the player has, from 0 to 1. */
-		public double progress(PlannerData data) {
-			double all = sum(Materials.plan(data, root.name(), root.need(), Map.of()));
-			return all == 0 ? 0 : 1 - sum(this) / all;
-		}
-
-		private static double sum(Plan plan) {
-			return plan.missing.values().stream().mapToDouble(Long::doubleValue).sum();
-		}
 	}
 
 	private final PlannerData data;

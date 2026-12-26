@@ -26,10 +26,21 @@ fabricApi {
 	}
 }
 
+repositories {
+	exclusiveContent {
+		forRepository {
+			maven { url = 'https://api.modrinth.com/maven' }
+		}
+		filter { includeGroup 'maven.modrinth' }
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+	include implementation("maven.modrinth:mcef-modern:${mcef_version}")
+	clientCompileOnly("me.friwi:jcef-api:${jcef_api_version}") { transitive = false } // Inside of mcef-modern.
 
 	testImplementation platform("org.junit:junit-bom:${junit_version}")
 	testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -44,6 +55,28 @@ java {
 tasks.withType(JavaCompile).configureEach {
 	options.release = 25
 	options.encoding = 'UTF-8'
+}
+
+// The pages of the desktop planner. Its releases have them as one file, which the app also updates itself with.
+def plannerPages = tasks.register('plannerPages') {
+	def version = planner_version
+	def pages = planner_native as int
+	def sha512 = planner_sha512
+	def folder = layout.buildDirectory.dir('planner-pages')
+	inputs.properties version: version, pages: pages, sha512: sha512
+	outputs.dir folder
+	doLast {
+		def url = "https://github.com/verplent/skyblock-planner/releases/download/v${version}/SkyBlock-Planner-Update-${version}.pages"
+		byte[] data = new URI(url).toURL().openStream().withCloseable { it.readAllBytes() }
+		def found = java.security.MessageDigest.getInstance('SHA-512').digest(data).encodeBase64().toString()
+		if (found != sha512) throw new GradleException("${url} is not the expected file: ${found}")
+		folder.get().file('planner.pages').asFile.bytes = data
+		folder.get().file('planner.json').asFile.text = groovy.json.JsonOutput.toJson([version: version, pages: pages])
+	}
+}
+
+processClientResources {
+	from plannerPages
 }
 
 processResources {

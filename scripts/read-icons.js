@@ -24,16 +24,11 @@ server.listen(0, '127.0.0.1', async () => {
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
   const found = await page.evaluate((all) => {
     const source = (image) => (image ? image.getAttribute('src') : null);
-    const button = (text) => [...document.querySelectorAll('.side button')].find((b) => b.textContent.trim() === text);
-    return {
-      logo: source(document.querySelector('.brand img')),
-      pages: ['Overview', 'Item library', 'Catacombs'].map((text) => source(button(text)?.querySelector('img'))),
-      items: all.map((name) => source(itemIcon(name))),
-    };
+    return all.map((name) => source(itemIcon(name)));
   }, names);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(found));
-  console.log(`${found.items.filter(Boolean).length} of ${names.length} item icons, ${found.pages.filter(Boolean).length} page icons`);
+  console.log(`${found.filter(Boolean).length} of ${names.length} item icons`);
   await browser.close();
   server.close();
 });

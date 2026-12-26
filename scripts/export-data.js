@@ -46,21 +46,7 @@ for (const name of [...names].sort()) {
   items[name] = item;
 }
 
-// Rows without a boss are the headings "Normal Mode" and "Master Mode".
-const floors = [];
-let master = false;
-for (const [floor, , boss, , combat, catacombs] of guides.tables.Catacombs['Floor requirements'].slice(1)) {
-  if (!boss) { master = floor === 'Master Mode'; continue; }
-  floors.push({
-    name: floor === 'Entrance' ? floor : `${master ? 'Master ' : ''}Floor ${floor}`,
-    boss: boss.replaceAll('MASTER ', ''),
-    combat: Number(combat) || 0,
-    catacombs: Number(catacombs) || 0,
-  });
-}
-
 fs.mkdirSync(out, { recursive: true });
 const lines = Object.entries(items).map(([name, item]) => `${JSON.stringify(name)}:${JSON.stringify(item)}`);
 fs.writeFileSync(path.join(out, 'items.json'), `{"format":2,"items":{\n${lines.join(',\n')}\n}}\n`);
-fs.writeFileSync(path.join(out, 'catacombs.json'), `${JSON.stringify({ format: 2, floors, levels: guides.cata }, null, 1)}\n`);
-console.log(`${names.size} items, ${Object.keys(recipes).length} with recipes, ${floors.length} floors`);
+console.log(`${names.size} items, ${Object.keys(recipes).length} with recipes`);
