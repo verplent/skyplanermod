@@ -105,8 +105,21 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.getInput().typeChars("diamondx");
 		press(InputConstants.KEY_BACKSPACE);
 		settle();
-		check(ask("return { text: document.getElementById('v7query').value };").get("text").getAsString().equals("diamond"), "Typing does not work");
+		String typed = ask("return { text: document.getElementById('v7query').value };").get("text").getAsString();
+		check(typed.equals("diamond"), "Typing does not work: " + typed);
 		context.takeScreenshot("search");
+
+		// Ctrl and A selects the text, so the next letters replace it. Enter opens the first result.
+		context.getInput().holdControl();
+		press(InputConstants.KEY_A);
+		context.getInput().releaseControl();
+		context.getInput().typeChars("hyperion");
+		settle();
+		typed = ask("return { text: document.getElementById('v7query').value };").get("text").getAsString();
+		check(typed.equals("hyperion"), "Ctrl and A does not work: " + typed);
+		press(InputConstants.KEY_RETURN);
+		settle();
+		check(ask("return { title: document.querySelector('main').innerText };").get("title").getAsString().contains("Hyperion"), "Enter does not open the result");
 
 		// Opens the recipe and pins it. The game shows what is missing.
 		ask("document.getElementById('v7query').value = ''; state.selected = 'Titanium Drill DR-X555'; page = 'recipe'; render(); return {};");

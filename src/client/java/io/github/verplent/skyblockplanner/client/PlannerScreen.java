@@ -177,19 +177,19 @@ public final class PlannerScreen extends Screen {
 				}
 			}
 		}
-		if (shown != null) shown.onKeyPressed(event);
+		if (shown != null) shown.keys().pressed(event);
 		return true;
 	}
 
 	@Override
 	public boolean keyReleased(KeyEvent event) {
-		if (shown != null) shown.onKeyReleased(event);
+		if (shown != null) shown.keys().released(event);
 		return true;
 	}
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
-		if (shown != null) shown.onCharTyped(event);
+		if (shown != null) shown.keys().typed(event);
 		return true;
 	}
 }

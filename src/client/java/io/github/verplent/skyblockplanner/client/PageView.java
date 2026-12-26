@@ -32,6 +32,7 @@ final class PageView extends MCEFBrowserImpl {
 	private volatile boolean listOpen;
 	private volatile boolean visible = true;
 	private float scale = 1;
+	private PageKeys keys;
 	/** Where the page is in the window, in pixels. */
 	int x;
 	int y;
@@ -79,6 +80,12 @@ final class PageView extends MCEFBrowserImpl {
 
 	boolean painted() {
 		return page.view != null;
+	}
+
+	/** Only once the page has loaded. */
+	PageKeys keys() {
+		if (keys == null) keys = new PageKeys(getDevToolsClient());
+		return keys;
 	}
 
 	// ---- Mouse, in pixels of the window ----
