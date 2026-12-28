@@ -6,8 +6,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import org.cef.browser.CefDevToolsClient;
+//? if >=26.3 {
 import org.lwjgl.sdl.SDLKeycode;
 import org.lwjgl.sdl.SDLScancode;
+//?} else {
+/*import org.lwjgl.glfw.GLFW;
+*///?}
 
 /**
  * Types in a page. The browser's own way takes the keys of a Java window. On Windows it reads a part of them that only
@@ -45,7 +49,11 @@ final class PageKeys {
 	private static int held(KeyEvent event) {
 		Minecraft client = Minecraft.getInstance();
 		return (client.hasAltDown() ? 1 : 0) | (client.hasControlDown() ? 2 : 0)
+				//? if >=26.3 {
 				| ((event.modifiers() & SDLKeycode.SDL_KMOD_GUI) != 0 ? 4 : 0) | (client.hasShiftDown() ? 8 : 0);
+				//?} else {
+				/*| ((event.modifiers() & GLFW.GLFW_MOD_SUPER) != 0 ? 4 : 0) | (client.hasShiftDown() ? 8 : 0);
+				*///?}
 	}
 
 	private void send(String type, Key key, int modifiers, String text) {
@@ -60,6 +68,7 @@ final class PageKeys {
 		page.executeDevToolsMethod("Input.dispatchKeyEvent", GSON.toJson(event));
 	}
 
+	//? if >=26.3 {
 	private static Key key(KeyEvent event) {
 		int place = event.key();
 		return switch (place) {
@@ -92,10 +101,53 @@ final class PageKeys {
 					if (!known) yield new Key("Unidentified", 0);
 					letter = 'a' + place - SDLScancode.SDL_SCANCODE_A;
 				}
-				char upper = Character.toUpperCase((char) letter);
-				boolean plain = upper >= 'A' && upper <= 'Z' || upper >= '0' && upper <= '9';
-				yield new Key(Character.toString(letter), plain ? upper : 0);
+				yield plainKey(letter);
 			}
 		};
+	}
+	//?} else {
+	/*// GLFW names its keys after their place on an English keyboard, and tells the letter on the user's keyboard separately.
+	private static Key key(KeyEvent event) {
+		int place = event.key();
+		return switch (place) {
+			case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> new Key("Enter", 13);
+			case GLFW.GLFW_KEY_BACKSPACE -> new Key("Backspace", 8);
+			case GLFW.GLFW_KEY_TAB -> new Key("Tab", 9);
+			case GLFW.GLFW_KEY_SPACE -> new Key(" ", 32);
+			case GLFW.GLFW_KEY_PAGE_UP -> new Key("PageUp", 33);
+			case GLFW.GLFW_KEY_PAGE_DOWN -> new Key("PageDown", 34);
+			case GLFW.GLFW_KEY_END -> new Key("End", 35);
+			case GLFW.GLFW_KEY_HOME -> new Key("Home", 36);
+			case GLFW.GLFW_KEY_LEFT -> new Key("ArrowLeft", 37);
+			case GLFW.GLFW_KEY_UP -> new Key("ArrowUp", 38);
+			case GLFW.GLFW_KEY_RIGHT -> new Key("ArrowRight", 39);
+			case GLFW.GLFW_KEY_DOWN -> new Key("ArrowDown", 40);
+			case GLFW.GLFW_KEY_INSERT -> new Key("Insert", 45);
+			case GLFW.GLFW_KEY_DELETE -> new Key("Delete", 46);
+			case GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_RIGHT_SHIFT -> new Key("Shift", 16);
+			case GLFW.GLFW_KEY_LEFT_CONTROL, GLFW.GLFW_KEY_RIGHT_CONTROL -> new Key("Control", 17);
+			case GLFW.GLFW_KEY_LEFT_ALT, GLFW.GLFW_KEY_RIGHT_ALT -> new Key("Alt", 18);
+			default -> {
+				if (place >= GLFW.GLFW_KEY_F1 && place <= GLFW.GLFW_KEY_F12) {
+					int number = place - GLFW.GLFW_KEY_F1;
+					yield new Key("F" + (number + 1), 112 + number);
+				}
+				String name = GLFW.glfwGetKeyName(place, event.scancode());
+				int letter = name != null && name.length() == 1 ? name.charAt(0) : 0;
+				if (letter <= ' ' || letter > '~') {
+					boolean known = place >= GLFW.GLFW_KEY_A && place <= GLFW.GLFW_KEY_Z;
+					if (!known) yield new Key("Unidentified", 0);
+					letter = 'a' + place - GLFW.GLFW_KEY_A;
+				}
+				yield plainKey(letter);
+			}
+		};
+	}
+	*///?}
+
+	private static Key plainKey(int letter) {
+		char upper = Character.toUpperCase((char) letter);
+		boolean plain = upper >= 'A' && upper <= 'Z' || upper >= '0' && upper <= '9';
+		return new Key(Character.toString(letter), plain ? upper : 0);
 	}
 }

@@ -36,6 +36,32 @@
     },
   };
 
+  // The browser of the game does not tell the mod about links for a new window, so they would do nothing. Links in the
+  // same window are opened by PageEvents.java in the system's browser, and the page stays as it is.
+  function openOutside(url) {
+    let link;
+    try {
+      link = new URL(url, location.href);
+    } catch {
+      return false;
+    }
+    if (link.origin === location.origin || !['http:', 'https:'].includes(link.protocol)) return false;
+    location.href = link.href;
+    return true;
+  }
+  function clicked(event) {
+    const link = event.target.closest?.('a[href]');
+    if (!link || event.defaultPrevented) return;
+    const newWindow = (link.target && link.target !== '_self') || event.button === 1 || event.ctrlKey || event.shiftKey || event.metaKey;
+    if (newWindow && openOutside(link.href)) event.preventDefault();
+  }
+  addEventListener('click', clicked);
+  addEventListener('auxclick', clicked);
+  const open = window.open;
+  window.open = function (url, ...rest) {
+    return url && openOutside(url) ? null : open.call(this, url, ...rest);
+  };
+
   // The pinned recipes are also shown while playing.
   if (location.pathname !== '/index.html') return;
   let last;

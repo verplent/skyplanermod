@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.loader;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import net.fabricmc.loader.api.FabricLoader;
@@ -64,10 +66,20 @@ public final class PlannerLoader implements LanguageAdapter {
 		}
 		Path folder = FabricLoader.getInstance().getConfigDir().resolve(MOD);
 		String builds = SOURCE != null ? SOURCE : RELEASES + (wantsActionsBuilds(folder.resolve("settings.json")) ? "download/actions-build/" : "latest/download/");
-		var loader = new Builds(folder.resolve("builds"), URI.create(builds), Duration.ofSeconds(60), message -> Log.info(LOG, NAME + message));
+		byte[] info;
+		try (InputStream in = resource("build.properties")) {
+			info = in.readAllBytes();
+		}
+		// Each Minecraft version has its own builds.
+		var values = new Properties();
+		values.load(new ByteArrayInputStream(info));
+		String minecraft = values.getProperty("minecraft", "");
+		if (!minecraft.matches("\\d{1,9}(\\.\\d{1,9}){1,2}")) throw new IOException("No Minecraft version in the loader");
+		var loader = new Builds(folder.resolve("builds"), URI.create(builds), "build-" + minecraft + ".properties", Duration.ofSeconds(60),
+				message -> Log.info(LOG, NAME + message));
 		List<Path> jars;
-		try (InputStream info = resource("build.properties"); InputStream jar = resource("planner.jar")) {
-			jars = loader.choose(Builds.Build.parse(info.readAllBytes()), jar);
+		try (InputStream jar = resource("planner.jar")) {
+			jars = loader.choose(Builds.Build.parse(info), jar);
 		}
 		for (Path jar : jars) {
 			boolean builtIn = jar.equals(jars.getLast());

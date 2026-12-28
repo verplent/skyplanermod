@@ -1,10 +1,10 @@
-// The jar for the mods folder. It loads the newest build of the mod and has the one from the same run built in.
+// The jars for the mods folder, one for each Minecraft version. Each loads the newest build of the mod for its version,
+// and has the one from the same run built in. The code is the same for every version.
 plugins {
 	id 'java'
 }
 
-version = rootProject.version
-base.archivesName = 'skyblock-planner-loader'
+version = "${mod_version}.${System.getenv('GITHUB_RUN_NUMBER') ?: 0}"
 
 repositories {
 	mavenCentral()
@@ -17,13 +17,8 @@ repositories {
 	}
 }
 
-configurations {
-	browser { transitive = false }
-}
-
 dependencies {
 	compileOnly "net.fabricmc:fabric-loader:${loader_version}"
-	browser "maven.modrinth:mcef-modern:${mcef_version}"
 
 	testImplementation platform("org.junit:junit-bom:${junit_version}")
 	testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -40,40 +35,66 @@ tasks.withType(JavaCompile).configureEach {
 	options.encoding = 'UTF-8'
 }
 
-// What the loader reads to find a build. It is also published next to every build.
-def buildInfo = tasks.register('buildInfo') {
-	def mod = rootProject.tasks.named('jar').flatMap { it.archiveFile }
-	def version = project.version.toString()
-	def info = layout.buildDirectory.file('build-info/build.properties')
-	inputs.file mod
-	inputs.property 'version', version
-	outputs.file info
-	doLast {
-		def file = mod.get().asFile
-		def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
-		info.get().asFile.text = "version=${version}\nfile=${file.name}\nsha512=${sha512}\n"
-	}
-}
-
+// Each version's jar gets its own fabric.mod.json.
 processResources {
-	def values = [version: project.version, minecraft: minecraft_version, loader: loader_version, browser: "mcef-modern-${mcef_version}.jar"]
-	inputs.properties values
-	filesMatching('fabric.mod.json') {
-		expand values
-	}
+	exclude 'fabric.mod.json'
 }
 
 jar {
-	into('skyblock-planner-loader') {
-		from buildInfo
-		from(rootProject.tasks.named('jar')) {
-			rename { 'planner.jar' }
+	enabled = false
+}
+
+gradle.minecraftVersions.each { String minecraft ->
+	def settings = new Properties()
+	rootProject.file("versions/${minecraft}/gradle.properties").withInputStream { settings.load(it) }
+	def mcef = settings.getProperty('mcef_version')
+	def mod = project(":${minecraft}")
+
+	def browser = configurations.create("browser${minecraft}") { transitive = false }
+	dependencies.add(browser.name, "maven.modrinth:mcef-modern:${mcef}")
+
+	// What the loader reads to find a build. It is also published next to every build, as build-<version>.properties.
+	def buildInfo = tasks.register("buildInfo${minecraft}") {
+		def jar = mod.tasks.named('jar').flatMap { it.archiveFile }
+		def version = project.version.toString()
+		def info = layout.buildDirectory.file("build-info/build-${minecraft}.properties")
+		// Loaders from before there was one jar for each Minecraft version read build.properties. They are all for 26.3.
+		def old = minecraft == '26.3' ? layout.buildDirectory.file('build-info/build.properties') : null
+		inputs.file jar
+		inputs.property 'version', version
+		outputs.file info
+		if (old) outputs.file old
+		doLast {
+			def file = jar.get().asFile
+			def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
+			info.get().asFile.text = "version=${version}\nfile=${file.name}\nsha512=${sha512}\nminecraft=${minecraft}\n"
+			if (old) old.get().asFile.text = info.get().asFile.text
 		}
 	}
-	into('META-INF/jars') {
-		from configurations.browser
+
+	def loaderJar = tasks.register("jar${minecraft}", Jar) {
+		archiveBaseName = "skyblock-planner-loader-${minecraft}"
+		from sourceSets.main.output
+		def values = [version: project.version, minecraft: minecraft, loader: loader_version, browser: "mcef-modern-${mcef}.jar"]
+		inputs.properties values
+		from('src/main/resources/fabric.mod.json') {
+			expand values
+		}
+		into('skyblock-planner-loader') {
+			from(buildInfo) {
+				include "build-${minecraft}.properties"
+				rename { 'build.properties' }
+			}
+			from(mod.tasks.named('jar')) {
+				rename { 'planner.jar' }
+			}
+		}
+		into('META-INF/jars') {
+			from browser
+		}
+		from(rootProject.file('LICENSE'))
 	}
-	from(rootProject.file('LICENSE'))
+	tasks.named('assemble') { dependsOn loaderJar }
 }
 
 test {

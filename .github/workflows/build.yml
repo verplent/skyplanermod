@@ -24,7 +24,7 @@ jobs:
             name: Windows
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75 # The game is tested once for each Minecraft version.
     defaults:
       run:
         shell: bash
@@ -42,9 +42,9 @@ jobs:
         with:
           name: SkyBlock-Planner-Mod-${{ matrix.name }}
           path: |
-            build/libs/*.jar
+            versions/*/build/libs/*.jar
             loader/build/libs/*.jar
-            loader/build/build-info/build.properties
+            loader/build/build-info/*.properties
 
       - name: Use the planner in the game (Linux)
         if: runner.os == 'Linux'
@@ -53,7 +53,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libegl-mesa0
-          xvfb-run -a -s "-screen 0 2560x1440x24" ./gradlew runLoaderGameTest
+          for minecraft in 26.2 26.3; do
+            xvfb-run -a -s "-screen 0 2560x1440x24" ./gradlew ":$minecraft:runLoaderGameTest"
+          done
 
       # GitHub's Windows machines have no graphics card. Mesa draws the game on the processor instead.
       - name: Use the planner in the game (Windows)
@@ -70,13 +72,13 @@ jobs:
           7z x -y -omesa "$MESA" > /dev/null
           cp mesa/x64/{opengl32,libgallium_wgl}.dll "$(cygpath "$JAVA_HOME")/bin/"
           cd "$GITHUB_WORKSPACE"
-          ./gradlew runLoaderGameTest
+          ./gradlew :26.2:runLoaderGameTest :26.3:runLoaderGameTest
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: Screenshots-${{ matrix.name }}
-          path: build/run/loaderGameTest/screenshots
+          path: versions/*/build/run/loaderGameTest/screenshots
           if-no-files-found: ignore
 
   # The same jars run on both systems. They only come out once both have tested them.
@@ -101,7 +103,8 @@ jobs:
           ls -l out
           echo "VERSION=$(sed -n 's/^version=//p' out/build.properties)" >> "$GITHUB_ENV"
 
-      # The loader reads build.properties of the latest release and downloads the mod that it names.
+      # The loader reads build-<Minecraft version>.properties of the latest release and downloads the mod that it names.
+      # build.properties is the one for 26.3, for loaders from before there was one for each version.
       - name: Publish release
         if: github.event_name == 'push'
         run: |
@@ -120,9 +123,9 @@ jobs:
           # A slow run must not replace the build of a newer one.
           current=$(gh release view $tag --json assets --jq '.assets[].name' | sed -n 's/^skyblock-planner-mod-.*\.\([0-9]*\)\.jar$/\1/p' | sort -n | tail -1)
           if [ "${current:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then echo "Build $current is newer"; exit 0; fi
-          # build.properties goes last, so that it never names a file that is not there yet.
+          # The build-….properties go last, so that they never name a file that is not there yet.
           gh release upload $tag out/*.jar --clobber
-          gh release upload $tag out/build.properties --clobber
+          gh release upload $tag out/*.properties --clobber
           gh release edit $tag --prerelease --notes "Version $VERSION, built from $SOURCE. Only for planners that have **Update to Actions builds instead of releases** turned on, and it can contain unfinished work. Everyone else should use the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
-          gh release view $tag --json assets --jq '.assets[].name' | { grep -v -e "-$VERSION\.jar$" -e '^build.properties$' || true; } |
+          gh release view $tag --json assets --jq '.assets[].name' | { grep -v -e "-$VERSION\.jar$" -e '^build\(-[0-9.]*\)\?\.properties$' || true; } |
             while read -r old; do gh release delete-asset $tag "$old" --yes; done

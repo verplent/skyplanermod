@@ -34,11 +34,11 @@ class BuildsTest {
 
 	private void publish(String version, byte[] jar, String sha512) throws IOException {
 		Files.write(online.resolve("mod.jar"), jar);
-		Files.writeString(online.resolve("build.properties"), "version=" + version + "\nfile=mod.jar\nsha512=" + sha512 + "\n");
+		Files.writeString(online.resolve("build-26.2.properties"), "version=" + version + "\nfile=mod.jar\nsha512=" + sha512 + "\n");
 	}
 
 	private Builds builds() {
-		return new Builds(folder, online.toUri(), Duration.ofSeconds(10), message -> { });
+		return new Builds(folder, online.toUri(), "build-26.2.properties", Duration.ofSeconds(10), message -> { });
 	}
 
 	private List<Path> choose() throws IOException {
@@ -61,7 +61,7 @@ class BuildsTest {
 	void keepsTheLastBuildWhenOffline() throws IOException {
 		publish("0.3.10", NEW, Builds.sha512(NEW));
 		choose();
-		Files.delete(online.resolve("build.properties"));
+		Files.delete(online.resolve("build-26.2.properties"));
 		assertEquals(List.of(jar("0.3.10"), jar("0.3.9")), choose());
 		Files.writeString(jar("0.3.10"), "damaged");
 		assertEquals(List.of(jar("0.3.9")), choose());

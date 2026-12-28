@@ -1,15 +1,15 @@
 # SkyBlock Planner Mod
 
-The whole [SkyBlock Planner](https://github.com/verplent/skyblock-planner) inside Minecraft, as a [Fabric](https://fabricmc.net) mod for Minecraft 26.3. The same file runs on Windows and Linux.
+The whole [SkyBlock Planner](https://github.com/verplent/skyblock-planner) inside Minecraft, as a [Fabric](https://fabricmc.net) mod for Minecraft 26.2 and 26.3. The same files run on Windows and Linux.
 
 ## Install
 
-1. Install [Fabric Loader](https://fabricmc.net/use/installer/) for Minecraft 26.3.
-2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and `skyblock-planner-loader-….jar` from the [latest release](https://github.com/verplent/skyplanermod/releases/latest) into the `mods` folder: `%APPDATA%\.minecraft\mods` on Windows, `~/.minecraft/mods` on Linux.
+1. Install [Fabric Loader](https://fabricmc.net/use/installer/) for Minecraft 26.2 or 26.3.
+2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and `skyblock-planner-loader-<your Minecraft version>-….jar` from the [latest release](https://github.com/verplent/skyplanermod/releases/latest) into the `mods` folder: `%APPDATA%\.minecraft\mods` on Windows, `~/.minecraft/mods` on Linux.
 
 You only do this once. Every time the game starts, the loader gets the newest version of the mod that GitHub Actions has built and tested, and loads it right away. With **Update to Actions builds instead of releases** in the planner's settings, it also takes builds of open pull requests, which can contain unfinished work. Without internet it uses the last version it has. If the game does not get to the menu with a new version, the next start uses the one that came with the loader.
 
-`skyblock-planner-mod-….jar` is the mod without the loader, for those who want to stay on one version. Only put one of the two into the folder.
+`skyblock-planner-mod-<your Minecraft version>-….jar` is the mod without the loader, for those who want to stay on one version. Only put one of the two into the folder.
 
 On the first start, the mod downloads the browser that shows the planner (Chromium, through [MCEF Modern](https://modrinth.com/mod/mcef-modern), which is part of the mod). It is ready a bit later, and the planner shows how far it is.
 
@@ -38,17 +38,22 @@ Your progress is separate from the desktop app's. To take it along, use Export i
 | `loader` | The jar for the `mods` folder: `Builds` finds and downloads the newest build, `PlannerLoader` adds it to the game |
 | `src/test` | Tests of `src/main` |
 | `src/gametest` | Starts the real game, uses the planner and takes screenshots |
+| `versions` | What differs for each Minecraft version: Minecraft, Fabric API and the browser, in `gradle.properties` |
 
 The planner's pages come from a release of the desktop planner. To ship newer ones, change `planner_version`, `planner_native` and `planner_sha512` in `gradle.properties` to what the `update.json` of that release says. When `planner_native` changes, the pages expect something new from the app around them, so look at what changed in `src-tauri` first.
 
-You need Java 25. On Windows, write `gradlew` instead of `./gradlew`:
+You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` makes the jars for every Minecraft version; the others need the version first:
 
 ```
 ./gradlew build
-./gradlew runClient
-./gradlew runClientGameTest
-./gradlew runLoaderGameTest
+./gradlew :26.3:runClient
+./gradlew :26.3:runClientGameTest
+./gradlew :26.3:runLoaderGameTest
 ```
+
+One source tree serves every Minecraft version, through [Stonecutter](https://stonecutter.kikugie.dev). The code in `src` is written for the newest one, 26.3. Where 26.2 needs other code, it is in `//? if >=26.3 {` … `//?} else {` blocks, and the older version's code is a comment. Names that only moved are swapped in `stonecutter.gradle.kts`. `./gradlew "Set active project to 26.2"` turns the comments around, to work on the 26.2 code in the IDE; switch back to 26.3 before committing.
+
+Each loader only takes builds for its own version: it reads `build-<version>.properties` of the release. `build.properties` is the one for 26.3, for the loaders from before there was one for each version.
 
 The recipes for the pins come from the desktop planner. After it changed there, run this with [Node.js](https://nodejs.org) and commit the result:
 

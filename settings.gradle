@@ -1,8 +1,27 @@
 pluginManagement {
 	repositories {
 		maven { url = 'https://maven.fabricmc.net/' }
+		maven { url = 'https://maven.kikugie.dev/releases' }
 		mavenCentral()
 		gradlePluginPortal()
+	}
+	plugins {
+		id 'net.fabricmc.fabric-loom' version loom_version
+	}
+}
+
+plugins {
+	id 'dev.kikugie.stonecutter' version '0.9.7'
+}
+
+// One source tree for every Minecraft version. It is written for the newest one; what differs on an older one is in
+// stonecutter.gradle.kts or in `//? if` comments. Each version has its own gradle.properties in versions/<version>.
+// The loader also reads this list: it makes one jar for each version.
+gradle.ext.minecraftVersions = ['26.2', '26.3']
+stonecutter {
+	create(rootProject) {
+		versions(*gradle.ext.minecraftVersions)
+		vcsVersion = '26.3'
 	}
 }
 

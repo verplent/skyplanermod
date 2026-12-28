@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 
 /**
  * The builds of the mod in the config folder. GitHub Actions publishes each one together with a
- * {@code build.properties}, which names its version, file and SHA-512.
+ * {@code build-<Minecraft version>.properties}, which names its version, file and SHA-512.
  */
 final class Builds {
 	/** Holds the version that is starting. The mod deletes it once the game is up. */
@@ -48,16 +48,19 @@ final class Builds {
 
 	private final Path folder;
 	private final URI source;
+	private final String info;
 	private final Duration patience;
 	private final Consumer<String> log;
 
 	/**
-	 * @param source   the folder with the newest {@code build.properties}
+	 * @param source   the folder with the newest builds
+	 * @param info     the file in it that names the newest build for this Minecraft version
 	 * @param patience how long the start of the game may wait for a download
 	 */
-	Builds(Path folder, URI source, Duration patience, Consumer<String> log) {
+	Builds(Path folder, URI source, String info, Duration patience, Consumer<String> log) {
 		this.folder = folder;
 		this.source = source;
+		this.info = info;
 		this.patience = patience;
 		this.log = log;
 	}
@@ -85,7 +88,7 @@ final class Builds {
 		Path saved = folder.resolve("build.properties");
 		long end = System.nanoTime() + patience.toNanos();
 		try {
-			byte[] info = get("build.properties", Math.min(end, System.nanoTime() + Duration.ofSeconds(8).toNanos()));
+			byte[] info = get(this.info, Math.min(end, System.nanoTime() + Duration.ofSeconds(8).toNanos()));
 			Build build = Build.parse(info);
 			if (build.newerThan(builtIn) && !isComplete(build)) {
 				log.accept("Downloading version " + build.version);

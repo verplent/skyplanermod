@@ -1,9 +1,11 @@
+// Built once for each Minecraft version, in versions/<version>. See settings.gradle.
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'net.fabricmc.fabric-loom'
 }
 
 version = "${mod_version}.${System.getenv('GITHUB_RUN_NUMBER') ?: 0}"
 group = 'io.github.verplent'
+base.archivesName = "skyblock-planner-mod-${minecraft_version}"
 
 loom {
 	splitEnvironmentSourceSets()
@@ -91,8 +93,8 @@ processResources {
 }
 
 jar {
-	from('LICENSE')
-	from('licenses') {
+	from(rootProject.file('LICENSE'))
+	from(rootProject.file('licenses')) {
 		into 'licenses'
 	}
 }
@@ -123,14 +125,14 @@ def newerBuild = tasks.register('newerBuild', Zip) {
 	doLast {
 		def file = archiveFile.get().asFile
 		def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
-		new File(file.parentFile, 'build.properties').text = "version=999.0.0\nfile=${file.name}\nsha512=${sha512}\n"
+		new File(file.parentFile, "build-${minecraft_version}.properties").text = "version=999.0.0\nfile=${file.name}\nsha512=${sha512}\n"
 	}
 }
 
 tasks.register('runLoaderGameTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
 	dependsOn newerBuild
 	doNotTrackState('It always runs, and the browser can leave files behind that Gradle cannot read.')
-	mods.setFrom(project(':loader').tasks.named('jar'), testJar, configurations.productionRuntimeMods)
+	mods.setFrom(project(':loader').tasks.named("jar${minecraft_version}"), testJar, configurations.productionRuntimeMods)
 	runDir = layout.buildDirectory.dir('run/loaderGameTest')
 	useXVFB = false
 	jvmArgs.addAll(

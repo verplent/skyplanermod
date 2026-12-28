@@ -2,6 +2,7 @@ package io.github.verplent.skyblockplanner.client;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.verplent.skyblockplanner.SharedProgress;
 import java.io.IOException;
@@ -25,6 +26,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+//? if >=26.3
 import org.lwjgl.sdl.SDLKeyboard;
 
 /** Uses the planner in the real game, in a world of its own. */
@@ -76,6 +78,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			everyPageOpens();
 			keyboardAndMouse();
 			timerAndPopups();
+			links();
 			sizes();
 			choosesTheKey();
 			sharesWithTheApp();
@@ -201,6 +204,29 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		settle();
 		context.takeScreenshot("list");
 		press(InputConstants.KEY_RETURN);
+	}
+
+	/** Most links of the planner are for a new window, which the game's browser does not have. */
+	private void links() {
+		List<String> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
+		context.runOnClient(client -> PageEvents.opener = link -> opened.add(link.toString()));
+		String[][] links = {{"https://example.com/new-window", "_blank"}, {"https://example.com/same-window", ""}};
+		for (String[] link : links) {
+			ask("""
+					const a = document.createElement('a');
+					a.id = 'testLink'; a.href = %s; a.target = %s; a.textContent = 'Link';
+					a.style.cssText = 'position:fixed;left:45%%;top:45%%;z-index:99999;padding:30px;background:red';
+					document.body.append(a);
+					return {};""".formatted(new Gson().toJson(link[0]), new Gson().toJson(link[1])));
+			click("#testLink");
+			waitFor("the link " + link[0], 20, client -> opened.contains(link[0]));
+			ask("document.getElementById('testLink').remove(); return {};");
+		}
+		ask("window.open('https://example.com/opened'); return {};");
+		waitFor("window.open", 20, client -> opened.contains("https://example.com/opened"));
+		check(opened.size() == 3, "Links were opened more than once: " + opened);
+		check(ask("return { here: !!document.getElementById('v7query') };").get("here").getAsBoolean(), "The planner went away");
+		context.runOnClient(client -> PageEvents.opener = link -> Blaze3D.openUri(link));
 	}
 
 	private void timerAndPopups() {
@@ -379,6 +405,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	/** The letters of a test always arrive. Those of a real keyboard only do while the game has asked the system for them. */
 	private void getsLetters() {
+		// With GLFW, before 26.3, the game always gets them.
+		//? if >=26.3
 		check(context.computeOnClient(client -> SDLKeyboard.SDL_TextInputActive(client.getWindow().handle())), "The planner would not get letters from a real keyboard");
 	}
 
