@@ -45,6 +45,7 @@ public final class PlannerApp {
 	private static final URI PLANNER_RELEASES = URI.create("https://github.com/verplent/skyblock-planner/releases/");
 	private static final String MOD_RELEASES = "https://github.com/verplent/skyplanermod/releases/latest";
 	private static final Gson GSON = new Gson();
+	private static final String PINS_OVERLAY = "pinsOverlay";
 
 	// The sizes of the timer and of one pop-up, from src-tauri/src/timer.rs and notifications.rs of the desktop planner.
 	private static final int TIMER_WIDTH = 268;
@@ -368,6 +369,10 @@ public final class PlannerApp {
 			}
 			case "player_remove_key" -> key.remove();
 			case "pins" -> save("pins", args.get("names"));
+			case "pins_overlay" -> {
+				return showsPins();
+			}
+			case "pins_overlay_set" -> save(PINS_OVERLAY, args.get("on").getAsBoolean());
 			case "shared_changed" -> {
 				return shared().changed();
 			}
@@ -439,6 +444,11 @@ public final class PlannerApp {
 
 	private void removeNotes(Set<Long> ids) {
 		if (notes.removeIf(note -> ids.contains(note.id))) emit(popups, "notifications-current", notes);
+	}
+
+	/** Whether the pinned recipes are shown while playing. They are, until the user turns that off in the settings. */
+	boolean showsPins() {
+		return !Boolean.FALSE.equals(settings.get(PINS_OVERLAY, Boolean.class));
 	}
 
 	/** The pinned recipes, in the order of the planner. */

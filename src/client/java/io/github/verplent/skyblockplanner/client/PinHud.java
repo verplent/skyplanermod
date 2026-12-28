@@ -30,7 +30,7 @@ final class PinHud {
 	void draw(GuiGraphicsExtractor graphics, DeltaTracker delta) {
 		if (Minecraft.getInstance().gui.screen() instanceof PlannerScreen) return; // It draws the overlays itself.
 		Ui ui = new Ui(graphics);
-		drawPins(ui);
+		if (app.showsPins()) drawPins(ui);
 		app.drawOverlays(graphics);
 		ui.end();
 	}

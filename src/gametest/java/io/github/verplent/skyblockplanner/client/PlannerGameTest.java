@@ -82,6 +82,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			close();
 			settle();
 			context.takeScreenshot("playing");
+			hidesThePins();
 			openings();
 		}
 	}
@@ -255,6 +256,29 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		check(!opensWithRightShift(), "The key still works after it was removed in the controls");
 		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
+	}
+
+	/** The setting for the pinned recipes over the game. The screenshots show whether they are there. */
+	private void hidesThePins() {
+		check(context.computeOnClient(client -> app().showsPins()), "The pins are not shown at first");
+		clickPinsOverlay(false);
+		close();
+		settle();
+		context.takeScreenshot("playing-without-pins");
+		clickPinsOverlay(true);
+		close();
+	}
+
+	private void clickPinsOverlay(boolean expected) {
+		check(opensWithRightShift(), "The planner does not open");
+		ask("document.getElementById('settings').open = true; document.getElementById('pinsOverlay').scrollIntoView({ block: 'center' }); return {};");
+		boolean before = ask("return { on: document.getElementById('pinsOverlay').checked };").get("on").getAsBoolean();
+		check(before != expected, "The setting shows the wrong state");
+		click("#pinsOverlay");
+		waitFor("the setting", 30, client -> app().showsPins() == expected);
+		settle();
+		context.takeScreenshot("pins-setting-" + (expected ? "on" : "off"));
+		ask("document.getElementById('settings').open = false; return {};");
 	}
 
 	/** In the settings of the planner. */
