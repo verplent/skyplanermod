@@ -16,6 +16,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,7 +59,10 @@ class AppTest {
 	private static byte[] pack(String page) throws IOException {
 		var data = new ByteArrayOutputStream();
 		try (var zip = new ZipOutputStream(data)) {
-			zip.putNextEntry(new ZipEntry("index.html"));
+			// Always the same time, so that the same page is always the same file. Windows can't replace one that is open.
+			var entry = new ZipEntry("index.html");
+			entry.setTimeLocal(LocalDateTime.of(2026, 1, 1, 0, 0));
+			zip.putNextEntry(entry);
 			zip.write(page.getBytes(StandardCharsets.UTF_8));
 		}
 		return data.toByteArray();
@@ -148,6 +152,16 @@ class AppTest {
 		assertEquals("ready", restarted.state().status());
 		assertEquals("build", index(restarted));
 		assertEquals("release", index(updates()));
+	}
+
+	@Test
+	void theBuiltInPagesAreNotWrittenAgain() throws IOException, InterruptedException {
+		updates();
+		Path file = folder.resolve("pages").resolve("9.0.5.pages");
+		var written = Files.getLastModifiedTime(file);
+		Thread.sleep(2100); // The times in a zip file have steps of two seconds.
+		updates();
+		assertEquals(written, Files.getLastModifiedTime(file));
 	}
 
 	@Test
