@@ -17,7 +17,9 @@ public final class PlannerScreen extends Screen {
 	private PageView pressed;
 	private double mouseX;
 	private double mouseY;
-	private boolean swallow;
+	/** The key that opened the planner, while it is still down from that. Its letter should not end up in the search. */
+	private int opener = OpenKey.held();
+	private boolean swallow = opener != OpenKey.NONE;
 
 	PlannerScreen(PlannerApp app) {
 		super(Component.literal("SkyBlock Planner"));
@@ -181,7 +183,9 @@ public final class PlannerScreen extends Screen {
 			swallow = true;
 			return true;
 		}
-		swallow = false;
+		// A key that is held down is reported again and again.
+		swallow = event.key() == opener;
+		if (swallow) return true;
 		if (event.isEscape()) {
 			onClose();
 			return true;
@@ -210,6 +214,10 @@ public final class PlannerScreen extends Screen {
 
 	@Override
 	public boolean keyReleased(KeyEvent event) {
+		if (event.key() == opener) {
+			opener = OpenKey.NONE;
+			swallow = false;
+		}
 		if (shown != null) shown.keys().released(event);
 		return true;
 	}

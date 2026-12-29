@@ -14,6 +14,8 @@ import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
  * one. That looks as if the user had removed it, so the planner also remembers the key itself.
  */
 final class OpenKey {
+	/** No key has this code. */
+	static final int NONE = Integer.MIN_VALUE;
 	private static final String CHOSEN = "openKey";
 	private static final String REMOVED = "withoutKey";
 
@@ -120,6 +122,12 @@ final class OpenKey {
 
 	static void endTick(Minecraft client) {
 		wasPlaying = client.gui.screen() == null;
+	}
+
+	/** The code of the key if it is down right now, or NONE. */
+	static int held() {
+		InputConstants.Key key = key();
+		return isOnKeyboard(key) && InputConstants.isKeyDown(key.getValue()) ? key.getValue() : NONE;
 	}
 
 	/** Called for every key that goes down. */
