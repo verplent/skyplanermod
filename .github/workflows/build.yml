@@ -72,7 +72,10 @@ jobs:
           7z x -y -omesa "$MESA" > /dev/null
           cp mesa/x64/{opengl32,libgallium_wgl}.dll "$(cygpath "$JAVA_HOME")/bin/"
           cd "$GITHUB_WORKSPACE"
-          ./gradlew :26.2:runLoaderGameTest :26.3:runLoaderGameTest
+          # One after the other: both would download the game's sounds into the same folder, which Gradle refuses.
+          for minecraft in 26.2 26.3; do
+            ./gradlew ":$minecraft:runLoaderGameTest"
+          done
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

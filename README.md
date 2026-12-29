@@ -19,7 +19,7 @@ On the first start, the mod downloads the browser that shows the planner (Chromi
 - **Your progress is the same in the desktop planner**, if that is installed. Changes go both ways while both are open, and nothing is lost if one was closed.
 - **Escape** closes the planner. It stays on the page where you were.
 - **Ctrl and +, − or the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
-- **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there. 
+- **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.
 - **Overlay settings** in the planner's settings, or `/sp overlays`, shows the pinned items, the timer and the pop-ups over the game. Drag them to where you want them, change the color of their background and how much you see through it, and turn each of them or all of them on or off.
 - **The timer and the pop-ups for events** are shown over the game. Drag the timer by its dots while the planner is open.
 - **The Glass theme** lets you see the game through the planner. You can then also move it by its top bar and make it as large as the window.
