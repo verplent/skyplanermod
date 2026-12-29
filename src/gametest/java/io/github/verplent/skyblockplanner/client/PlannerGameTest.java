@@ -74,6 +74,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			int width = context.computeOnClient(client -> client.font.width(Component.literal("SkyBlock").withStyle(
 					Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyblock-planner", "semibold_42"))))));
 			check(width > 150, "The planner's font was not loaded");
+			context.runOnClient(client -> FontCheck.run());
 
 			mouseIsWhereItLooks();
 			everyPageOpens();
