@@ -12,6 +12,7 @@
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
+    "preLaunch": ["io.github.verplent.skyblockplanner.client.FontLibrary"],
     "client": ["io.github.verplent.skyblockplanner.client.PlannerClient"]
   },
   "mixins": ["skyblock-planner.mixins.json"],

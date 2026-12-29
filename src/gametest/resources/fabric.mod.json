@@ -6,7 +6,7 @@
   "environment": "*",
   "mixins": ["skyblock-planner-test.mixins.json"],
   "entrypoints": {
-    "client": ["io.github.verplent.skyblockplanner.client.Watchdog"],
+    "client": ["io.github.verplent.skyblockplanner.client.Watchdog", "io.github.verplent.skyblockplanner.client.FontCheck"],
     "fabric-client-gametest": ["io.github.verplent.skyblockplanner.client.PlannerGameTest"]
   }
 }

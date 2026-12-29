@@ -52,7 +52,7 @@ jobs:
           SDL_VIDEO_FORCE_EGL: 1 # The virtual screen has no GLX mode that the game accepts.
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libegl-mesa0
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libharfbuzz0b fonts-dejavu-core
           for minecraft in 26.2 26.3; do
             xvfb-run -a -s "-screen 0 2560x1440x24" ./gradlew ":$minecraft:runLoaderGameTest"
           done
