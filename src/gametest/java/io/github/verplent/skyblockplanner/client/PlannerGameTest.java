@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.verplent.skyblockplanner.SharedProgress;
+import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -85,7 +86,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			close();
 			settle();
 			context.takeScreenshot("playing");
-			hidesThePins();
+			overlays();
 			openings();
 		}
 	}
@@ -284,27 +285,91 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
 	}
 
-	/** The setting for the pinned recipes over the game. The screenshots show whether they are there. */
-	private void hidesThePins() {
-		check(context.computeOnClient(client -> app().showsPins()), "The pins are not shown at first");
-		clickPinsOverlay(false);
+	/** Everything on the screen for the overlays. The screenshots show how they look. */
+	private void overlays() {
+		Overlays overlays = app().overlays();
+		check(opensWithRightShift(), "The planner does not open");
+		ask("document.getElementById('settings').open = true; document.getElementById('overlaySettings').scrollIntoView({ block: 'center' }); return {};");
+		settle();
+		context.takeScreenshot("overlay-settings-button");
+		click("#overlaySettings");
+		context.waitForScreen(OverlayScreen.class);
+		settle();
+		context.takeScreenshot("overlays");
+
+		for (Overlays.Kind kind : Overlays.Kind.values()) check(overlays.shown(kind), kind + " is not shown at first");
+		Rectangle before = place(Overlays.Kind.PINS);
+		dragOverlay(Overlays.Kind.PINS, 200, 400);
+		Rectangle after = place(Overlays.Kind.PINS);
+		check(Math.abs(after.x - before.x - 200) <= 2 && Math.abs(after.y - before.y - 400) <= 2, "The pins were moved from " + before + " to " + after);
+		dragOverlay(Overlays.Kind.TIMER, -3000, 40);
+		check(place(Overlays.Kind.TIMER).x == 0, "The timer left the window: " + place(Overlays.Kind.TIMER));
+		dragOverlay(Overlays.Kind.NOTES, 0, -300);
+
+		for (Overlays.Kind kind : Overlays.Kind.values()) {
+			clickControl(kind + " opacity");
+			check(Math.abs(overlays.opacity(kind) - 50) <= 1, "The background of " + kind + " is " + overlays.opacity(kind));
+			clickControl(kind + " color 3");
+			check(overlays.color(kind) == Overlays.COLORS[3], "The color of " + kind + " did not change");
+		}
+		settle();
+		context.takeScreenshot("overlays-changed");
+		clickControl("TIMER on");
+		check(!overlays.shown(Overlays.Kind.TIMER) && overlays.shown(Overlays.Kind.PINS), "The timer was not turned off alone");
+		context.takeScreenshot("overlays-timer-off");
+		press(InputConstants.KEY_ESCAPE);
+		context.waitForScreen(PlannerScreen.class);
 		close();
 		settle();
-		context.takeScreenshot("playing-without-pins");
-		clickPinsOverlay(true);
+		context.takeScreenshot("playing-changed-overlays");
+
+		context.runOnClient(client -> client.player.connection.sendCommand("sp overlays"));
+		context.waitForScreen(OverlayScreen.class);
+		context.waitTicks(2);
+		clickControl("TIMER on");
+		clickControl("all");
+		for (Overlays.Kind kind : Overlays.Kind.values()) check(!overlays.shown(kind) && overlays.on(kind), kind + " was not turned off with all");
+		clickControl("done");
+		context.waitFor(client -> client.gui.screen() == null);
+		settle();
+		context.takeScreenshot("playing-without-overlays");
+
+		context.runOnClient(client -> client.player.connection.sendCommand("sp overlays"));
+		context.waitForScreen(OverlayScreen.class);
+		context.waitTicks(2);
+		clickControl("all");
+		for (Overlays.Kind kind : Overlays.Kind.values()) clickControl(kind + " reset");
+		check(place(Overlays.Kind.PINS).equals(before), "The pins did not go back");
+		check(!overlays.ownBackground(Overlays.Kind.TIMER), "The timer's background was not reset");
+		context.getInput().resizeWindow(854, 480);
+		settle();
+		context.takeScreenshot("overlays-small-window");
+		context.getInput().resizeWindow(1920, 1080);
 		close();
 	}
 
-	private void clickPinsOverlay(boolean expected) {
-		check(opensWithRightShift(), "The planner does not open");
-		ask("document.getElementById('settings').open = true; document.getElementById('pinsOverlay').scrollIntoView({ block: 'center' }); return {};");
-		boolean before = ask("return { on: document.getElementById('pinsOverlay').checked };").get("on").getAsBoolean();
-		check(before != expected, "The setting shows the wrong state");
-		click("#pinsOverlay");
-		waitFor("the setting", 30, client -> app().showsPins() == expected);
-		settle();
-		context.takeScreenshot("pins-setting-" + (expected ? "on" : "off"));
-		ask("document.getElementById('settings').open = false; return {};");
+	private Rectangle place(Overlays.Kind kind) {
+		return context.computeOnClient(client -> ((OverlayScreen) client.gui.screen()).place(kind));
+	}
+
+	private void clickControl(String name) {
+		int[] at = context.computeOnClient(client -> ((OverlayScreen) client.gui.screen()).middle(name));
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+	}
+
+	private void dragOverlay(Overlays.Kind kind, int x, int y) {
+		Rectangle place = place(kind);
+		context.getInput().setCursorPos(place.x + 12, place.y + 12);
+		context.waitTicks(2);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.getInput().setCursorPos(place.x + 12 + x, place.y + 12 + y);
+		context.waitTicks(2);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
 	}
 
 	/** In the settings of the planner. */

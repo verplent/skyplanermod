@@ -69,7 +69,7 @@ public final class PlannerScreen extends Screen {
 			app.placePlanner();
 			shown.draw(graphics);
 		}
-		app.drawOverlays(graphics);
+		app.drawOverlays(ui, graphics, true);
 		ui.end();
 		PageView under = pressed != null ? pressed : app.at(mouseX, mouseY);
 		if (under != null) graphics.requestCursor(under.getCursorType());
@@ -95,13 +95,13 @@ public final class PlannerScreen extends Screen {
 	// ---- Mouse ----
 
 	/** The game rounds its size in GUI pixels up, so multiplying by the GUI scale would be a bit off. */
-	private double pixelsX(double x) {
-		var window = minecraft.getWindow();
+	static double pixelsX(double x) {
+		var window = Minecraft.getInstance().getWindow();
 		return x * window.getWidth() / window.getGuiScaledWidth();
 	}
 
-	private double pixelsY(double y) {
-		var window = minecraft.getWindow();
+	static double pixelsY(double y) {
+		var window = Minecraft.getInstance().getWindow();
 		return y * window.getHeight() / window.getGuiScaledHeight();
 	}
 

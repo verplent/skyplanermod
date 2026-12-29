@@ -67,6 +67,12 @@ final class PageView extends MCEFBrowserImpl {
 		resize(width, height);
 	}
 
+	void place(Rectangle place, float scale) {
+		x = place.x;
+		y = place.y;
+		size(place.width, place.height, scale);
+	}
+
 	/** The browser forgets the zoom of a page that it has not loaded yet. */
 	void applyScale() {
 		setZoomLevel(Math.log(scale) / Math.log(1.2)); // Each level is 20 percent larger.
