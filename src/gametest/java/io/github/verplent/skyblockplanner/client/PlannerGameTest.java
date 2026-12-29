@@ -171,6 +171,22 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	private void keyboardAndMouse() {
 		getsLetters();
+		// Typing anywhere goes to the search, and so does Ctrl and F. The next word replaces the last one.
+		ask("document.activeElement.blur(); return {};");
+		context.getInput().typeChars("hyp");
+		settle();
+		check(searched().equals("hyp"), "Typing does not open the search: " + searched());
+		ask("document.activeElement.blur(); return {};");
+		context.getInput().holdControl();
+		press(InputConstants.KEY_F);
+		context.getInput().releaseControl();
+		settle();
+		check(ask("return { id: document.activeElement.id };").get("id").getAsString().equals("v7query"), "Ctrl and F does not open the search");
+		context.getInput().typeChars("ö");
+		settle();
+		check(searched().equals("ö"), "Ctrl and F does not select the old search: " + searched());
+		ask("document.getElementById('v7query').value = ''; return {};");
+
 		click("#v7query");
 		context.getInput().typeChars("diamondx");
 		press(InputConstants.KEY_BACKSPACE);
@@ -398,6 +414,19 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(!opensWith(InputConstants.KEY_RSHIFT), "The old key still opens the planner");
 		check(opensWith(InputConstants.KEY_K), "The new key does not open the planner");
 		close();
+		// Held down a bit too long, the key should not type its letter into the search.
+		context.getInput().holdKey(InputConstants.KEY_K);
+		context.waitForScreen(PlannerScreen.class);
+		context.getInput().typeChars("kkk");
+		settle();
+		check(searched().isEmpty(), "The key that opens the planner is typed into the search: " + searched());
+		context.getInput().releaseKey(InputConstants.KEY_K);
+		context.waitTicks(2);
+		context.getInput().typeChars("k");
+		settle();
+		check(searched().equals("k"), "Typing after opening does not search: " + searched());
+		ask("document.getElementById('v7query').value = ''; return {};");
+		close();
 		bind(InputConstants.UNKNOWN);
 		check(opensWith(InputConstants.KEY_K), "The new key is gone after another mod removed it");
 		ask("document.getElementById('settings').open = true; return {};");
@@ -405,6 +434,10 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		settle();
 		check(openKey().equals("Right Shift"), "The key was not reset: " + openKey());
 		ask("document.getElementById('settings').open = false; return {};");
+	}
+
+	private String searched() {
+		return ask("return { text: document.getElementById('v7query').value };").get("text").getAsString();
 	}
 
 	private String openKey() {
