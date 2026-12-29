@@ -16,29 +16,28 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
  * Finds the newest pages of the desktop planner, so that its updates also reach the mod. The mod comes with the pages
- * of one version. A newer one is downloaded from the desktop planner's releases, like the app itself does it.
+ * of one version. A newer one is downloaded from the desktop planner's releases while the game starts, like the loader
+ * does it with the mod itself. What takes too long or is found later is there at the next start.
  */
 public final class Updates implements AutoCloseable {
 	private static final Gson GSON = new Gson();
 	private static final int MAX_SIZE = 200_000_000;
 
-	/** What the update button shows. src/js/updates.js of the desktop planner has a text for every status. */
-	public record State(String status, String current, String channel, String version, int progress, boolean back) {
+	/** What the settings menu shows. src/js/updates.js of the desktop planner has a text for every status. */
+	public record State(String status, String current, String channel, String version, int progress) {
 		State status(String status) {
-			return new State(status, current, channel, version, progress, back);
+			return new State(status, current, channel, version, progress);
 		}
 	}
 
-	/** @param pages the "native" of the desktop planner: other pages expect something else from the app around them */
+	/** @param pages the newest "native" of the desktop planner that this mod can show: newer pages expect something else from the app around them */
 	public record BuiltIn(String version, int pages) {
 	}
 
@@ -65,8 +64,6 @@ public final class Updates implements AutoCloseable {
 	private final Consumer<State> onChange;
 	private volatile State state;
 	private volatile Pages pages;
-	/** Replaced by an update, but maybe still being read. */
-	private final List<Pages> old = new ArrayList<>();
 
 	/** @param releases where the desktop planner's releases are, or null to never update */
 	public Updates(Path folder, Settings settings, BuiltIn builtIn, InputStream builtInPages, URI releases, Consumer<State> onChange) throws IOException {
@@ -96,7 +93,7 @@ public final class Updates implements AutoCloseable {
 		}
 		removeOthers(pack(current));
 		String channel = "actions".equals(settings.get("channel", String.class)) ? "actions" : "releases";
-		state = new State(releases == null ? "off" : "idle", current, channel, null, 0, false);
+		state = new State(releases == null ? "off" : "idle", current, channel, null, 0);
 	}
 
 	public State state() {
@@ -107,30 +104,24 @@ public final class Updates implements AutoCloseable {
 		return pages;
 	}
 
-	/** Uses the newest version, after looking for it if that has not happened yet. Returns if the pages have changed. */
-	public synchronized boolean install() {
-		if (releases == null) return false;
-		if (!state.status.equals("ready")) check();
-		if (!state.status.equals("ready")) return false;
+	/** Uses what {@link #check} has found. Only before the pages are shown: later, it has to wait for the next start. */
+	public synchronized void useNewest() {
+		if (!state.status.equals("ready")) return;
 		String version = state.version;
 		try {
-			// The old file stays open, because its pages are still being shown. The next start removes it.
 			Pages next = new Pages(pack(version));
-			old.add(pages);
+			pages.close();
 			pages = next;
-			settings.set("version", version);
+			set(state -> new State("latest", version, state.channel, null, 0));
 		} catch (IOException e) {
 			set(state -> state.status("error"));
-			return false;
 		}
-		set(state -> new State("idle", version, state.channel, null, 0, false));
-		return true;
 	}
 
 	public synchronized void channel(String channel) throws IOException {
 		if (releases == null || !channel.equals("releases") && !channel.equals("actions")) return;
 		settings.set("channel", channel);
-		set(state -> new State(state.status, state.current, channel, null, 0, false));
+		set(state -> new State(state.status, state.current, channel, null, 0));
 		check();
 	}
 
@@ -146,18 +137,19 @@ public final class Updates implements AutoCloseable {
 				set(state -> state.status("latest"));
 				return;
 			}
-			if (latest.native_ != builtIn.pages) {
-				// Only a newer version of this mod can show these pages.
-				set(state -> new State("installer", state.current, state.channel, latest.version, 0, back));
+			if (latest.native_ > builtIn.pages) {
+				// Only a newer version of this mod can show these pages. The loader brings it at the next start.
+				set(state -> state.status("idle"));
 				return;
 			}
 			if (!Files.exists(pack(latest.version))) {
-				set(state -> new State("downloading", state.current, state.channel, latest.version, 0, back));
+				set(state -> new State("downloading", state.current, state.channel, latest.version, 0));
 				byte[] data = get(latest.file, 1);
 				if (!sha512(data).equals(latest.sha512)) throw new IOException("The download is damaged");
 				save(pack(latest.version), data);
 			}
-			set(state -> new State("ready", state.current, state.channel, latest.version, 0, back));
+			settings.set("version", latest.version);
+			set(state -> new State("ready", state.current, state.channel, latest.version, 0));
 		} catch (IOException | JsonParseException e) {
 			System.getLogger("SkyBlock Planner").log(System.Logger.Level.WARNING, "Could not look for a new version: " + e);
 			set(state -> state.status("error"));
@@ -188,7 +180,7 @@ public final class Updates implements AutoCloseable {
 				if (data.size() > MAX_SIZE) throw new IOException(file + " is too large");
 				if (steps > 0 && size > 0) {
 					int progress = (int) (data.size() * 100L / size);
-					set(state -> new State(state.status, state.current, state.channel, state.version, progress, state.back));
+					set(state -> new State(state.status, state.current, state.channel, state.version, progress));
 				}
 			}
 			return data.toByteArray();
@@ -221,7 +213,6 @@ public final class Updates implements AutoCloseable {
 
 	@Override
 	public synchronized void close() throws IOException {
-		for (Pages replaced : old) replaced.close();
 		pages.close();
 	}
 

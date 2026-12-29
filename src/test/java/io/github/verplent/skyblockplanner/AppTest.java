@@ -84,39 +84,55 @@ class AppTest {
 	}
 
 	@Test
-	void anUpdateReplacesThePagesAndStays() throws IOException {
+	void anUpdateIsUsedAtOnceWhenTheGameStarts() throws IOException {
 		byte[] next = pack("next");
 		publish("/latest/download/", "9.0.12", 3, next, Updates.sha512(next));
 		Updates updates = updates();
 		assertEquals("built in", index(updates));
 		updates.check();
+		updates.useNewest();
+		assertEquals("next", index(updates));
+		assertEquals("9.0.12", updates.state().current());
+		assertEquals("latest", updates.state().status());
+	}
+
+	@Test
+	void anUpdateThatWasLateIsThereAtTheNextStart() throws IOException {
+		byte[] next = pack("next");
+		publish("/latest/download/", "9.0.12", 3, next, Updates.sha512(next));
+		Updates updates = updates();
+		updates.check();
 		assertEquals("ready", updates.state().status());
 		assertEquals("built in", index(updates));
-		assertTrue(updates.install());
-		assertEquals("next", index(updates));
+		online.clear();
 		Updates restarted = updates();
-		assertEquals("9.0.12", restarted.state().current());
 		assertEquals("next", index(restarted));
-		assertFalse(restarted.install());
-		assertEquals("latest", restarted.state().status());
+		restarted.check();
+		restarted.useNewest();
+		assertEquals("error", restarted.state().status());
+		assertEquals("next", index(restarted));
 	}
 
 	@Test
 	void aDamagedUpdateIsRefused() throws IOException {
 		publish("/latest/download/", "9.0.12", 3, pack("next"), Updates.sha512(new byte[0]));
 		Updates updates = updates();
-		assertFalse(updates.install());
+		updates.check();
+		updates.useNewest();
 		assertEquals("error", updates.state().status());
 		assertEquals("built in", index(updates));
+		assertEquals("built in", index(updates()));
 	}
 
 	@Test
-	void pagesForAnotherAppNeedANewMod() throws IOException {
+	void pagesForANewerAppNeedANewMod() throws IOException {
 		byte[] next = pack("next");
 		publish("/latest/download/", "9.1.0", 4, next, Updates.sha512(next));
 		Updates updates = updates();
-		assertFalse(updates.install());
-		assertEquals("installer", updates.state().status());
+		updates.check();
+		updates.useNewest();
+		assertEquals("idle", updates.state().status());
+		assertEquals("built in", index(updates));
 	}
 
 	@Test
@@ -125,14 +141,12 @@ class AppTest {
 		byte[] build = pack("build");
 		publish("/latest/download/", "9.0.12", 3, release, Updates.sha512(release));
 		publish("/download/actions-build/", "9.0.20", 3, build, Updates.sha512(build));
-		Updates updates = updates();
-		updates.channel("actions");
-		assertTrue(updates.install());
-		assertEquals("build", index(updates));
-		updates.channel("releases");
-		assertTrue(updates.state().back());
-		assertTrue(updates.install());
-		assertEquals("release", index(updates));
+		updates().channel("actions");
+		Updates restarted = updates();
+		assertEquals("build", index(restarted));
+		restarted.channel("releases");
+		assertEquals("ready", restarted.state().status());
+		assertEquals("build", index(restarted));
 		assertEquals("release", index(updates()));
 	}
 

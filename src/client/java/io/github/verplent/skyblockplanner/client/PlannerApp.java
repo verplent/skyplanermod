@@ -2,7 +2,6 @@ package io.github.verplent.skyblockplanner.client;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.mojang.blaze3d.Blaze3D;
 import io.github.verplent.skyblockplanner.HypixelKey;
 import io.github.verplent.skyblockplanner.PlayerRequests;
 import io.github.verplent.skyblockplanner.Settings;
@@ -16,6 +15,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -45,7 +45,8 @@ import org.slf4j.LoggerFactory;
 public final class PlannerApp {
 	static final Logger LOGGER = LoggerFactory.getLogger("SkyBlock Planner");
 	private static final URI PLANNER_RELEASES = URI.create("https://github.com/verplent/skyblock-planner/releases/");
-	private static final String MOD_RELEASES = "https://github.com/verplent/skyplanermod/releases/latest";
+	/** How long the planner waits for newer pages when the game starts. After that, they are there at the next start. */
+	private static final Duration PATIENCE = Duration.ofSeconds(20);
 	private static final Gson GSON = new Gson();
 
 	// The sizes of the timer and of one pop-up, from src-tauri/src/timer.rs and notifications.rs of the desktop planner.
@@ -121,6 +122,13 @@ public final class PlannerApp {
 		} catch (IOException e) {
 			throw new IllegalStateException("The planner's pages could not be read", e);
 		}
+		// The browser takes a moment to start anyway, so this rarely makes anyone wait.
+		Thread check = Thread.startVirtualThread(updates::check);
+		try {
+			if (check.join(PATIENCE)) updates.useNewest();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	void stop() {
@@ -154,7 +162,6 @@ public final class PlannerApp {
 		});
 		planner = page("index.html", 1280, 800);
 		planner.visible(false);
-		Thread.startVirtualThread(() -> updates.check());
 		Thread.startVirtualThread(this::watchShared);
 	}
 
@@ -391,10 +398,6 @@ public final class PlannerApp {
 			case "update_state" -> {
 				return updates.state();
 			}
-			case "update_install" -> {
-				if (updates.install()) game(this::reload);
-				else if (updates.state().status().equals("installer")) game(() -> Blaze3D.openUri(URI.create(MOD_RELEASES)));
-			}
 			case "update_channel" -> updates.channel(args.get("channel").getAsString());
 			case "window_minimize", "window_close" -> game(() -> {
 				if (Minecraft.getInstance().gui.screen() instanceof PlannerScreen screen) screen.onClose();
@@ -473,12 +476,6 @@ public final class PlannerApp {
 
 	private static <T> T ask(Supplier<T> question) {
 		return Minecraft.getInstance().submit(question).join();
-	}
-
-	private void reload() {
-		for (PageView page : loaded) page.reloadIgnoreCache();
-		loaded.clear();
-		Thread.startVirtualThread(() -> updates.check());
 	}
 
 	private void toggleTimer() {

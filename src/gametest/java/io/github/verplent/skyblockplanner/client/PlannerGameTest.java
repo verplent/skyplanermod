@@ -76,6 +76,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			check(width > 150, "The planner's font was not loaded");
 			context.runOnClient(client -> FontCheck.run());
 
+			updatesNeedNoClick();
 			mouseIsWhereItLooks();
 			everyPageOpens();
 			keyboardAndMouse();
@@ -99,6 +100,12 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		String version = FabricLoader.getInstance().getModContainer("skyblock-planner").orElseThrow().getMetadata().getVersion().getFriendlyString();
 		check(version.equals(expected), "The loader took version " + version);
 		check(!Files.exists(FabricLoader.getInstance().getConfigDir().resolve("skyblock-planner/builds/starting")), "The loader does not know that the game started");
+	}
+
+	private void updatesNeedNoClick() {
+		JsonObject found = ask("return { button: Boolean(document.getElementById('updateButton')), state: await plannerUpdates.state() };");
+		System.out.println("Pages of the planner: " + found);
+		check(!found.get("button").getAsBoolean(), "There is still an update button");
 	}
 
 	/** Points at the same place of the picture in many sizes, and asks the page where the mouse is. */
