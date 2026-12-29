@@ -8,6 +8,7 @@ import io.github.verplent.skyblockplanner.PlayerRequests;
 import io.github.verplent.skyblockplanner.Settings;
 import io.github.verplent.skyblockplanner.SharedProgress;
 import io.github.verplent.skyblockplanner.Updates;
+import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -18,6 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -45,7 +47,6 @@ public final class PlannerApp {
 	private static final URI PLANNER_RELEASES = URI.create("https://github.com/verplent/skyblock-planner/releases/");
 	private static final String MOD_RELEASES = "https://github.com/verplent/skyplanermod/releases/latest";
 	private static final Gson GSON = new Gson();
-	private static final String PINS_OVERLAY = "pinsOverlay";
 
 	// The sizes of the timer and of one pop-up, from src-tauri/src/timer.rs and notifications.rs of the desktop planner.
 	private static final int TIMER_WIDTH = 268;
@@ -60,6 +61,7 @@ public final class PlannerApp {
 
 	private final Path folder;
 	private final Settings settings;
+	private final Overlays overlays;
 	private final HypixelKey key;
 	private volatile Updates updates;
 	private CefClient browsers;
@@ -85,6 +87,7 @@ public final class PlannerApp {
 	PlannerApp(Path folder) throws IOException {
 		this.folder = folder;
 		settings = new Settings(folder.resolve("settings.json"));
+		overlays = new Overlays(settings);
 		key = new HypixelKey(folder.resolve("hypixel-key"));
 	}
 
@@ -163,6 +166,7 @@ public final class PlannerApp {
 		loaded.add(page);
 		page.applyScale();
 		if (page == planner) sendSearch();
+		else showBackgrounds();
 	}
 
 	/** Has the page ready to be drawn, or null while the planner still starts. */
@@ -243,28 +247,88 @@ public final class PlannerApp {
 		planner.y = Math.clamp((height - h) / 2 + movedY, 0, height - h);
 	}
 
-	private void placeOverlays() {
+	/** The size of the timer, or of the pop-ups. While there are none, of an example. */
+	private Rectangle place(Overlays.Kind kind) {
 		var window = Minecraft.getInstance().getWindow();
 		float scale = scale();
-		if (timer != null) {
-			timer.size(Math.round(TIMER_WIDTH * scale), Math.round(TIMER_HEIGHT * scale), scale);
-			Float x = settings.get("timerX", Float.class);
-			Float y = settings.get("timerY", Float.class);
-			timer.x = Math.round((window.getWidth() - timer.width) * (x == null ? 0.98f : Math.clamp(x, 0, 1)));
-			timer.y = Math.round((window.getHeight() - timer.height) * (y == null ? 0.03f : Math.clamp(y, 0, 1)));
-		}
-		if (popups != null && !notes.isEmpty()) {
-			popups.size(Math.round(NOTE_WIDTH * scale), Math.round(notes.size() * NOTE_HEIGHT * scale), scale);
-			popups.x = window.getWidth() - popups.width - Math.round(16 * scale);
-			popups.y = window.getHeight() - popups.height - Math.round(8 * scale);
-		}
+		boolean isTimer = kind == Overlays.Kind.TIMER;
+		int w = Math.round((isTimer ? TIMER_WIDTH : NOTE_WIDTH) * scale);
+		int h = Math.round((isTimer ? TIMER_HEIGHT : Math.max(1, notes.size()) * NOTE_HEIGHT) * scale);
+		int freeX = window.getWidth() - w;
+		int freeY = window.getHeight() - h;
+		int x = overlays.x(kind, w, window.getWidth(), isTimer ? Math.round(freeX * 0.98f) : freeX - Math.round(16 * scale));
+		int y = overlays.y(kind, h, window.getHeight(), isTimer ? Math.round(freeY * 0.03f) : freeY - Math.round(8 * scale));
+		return new Rectangle(x, y, w, h);
 	}
 
-	/** Draws the timer and the pop-ups. The graphics have to be in pixels of the window. */
-	void drawOverlays(GuiGraphicsExtractor graphics) {
+	private void placeOverlays() {
+		if (timer != null) timer.place(place(Overlays.Kind.TIMER), scale());
+		if (popups != null && !notes.isEmpty()) popups.place(place(Overlays.Kind.NOTES), scale());
+	}
+
+	/**
+	 * Draws the timer and the pop-ups. The planner shows them even if they are turned off for the time while playing.
+	 * The graphics have to be in pixels of the window.
+	 */
+	void drawOverlays(Ui ui, GuiGraphicsExtractor graphics, boolean inPlanner) {
+		if (inPlanner || overlays.shown(Overlays.Kind.TIMER)) drawTimer(ui, graphics, false);
+		if (inPlanner || overlays.shown(Overlays.Kind.NOTES)) drawNotes(ui, graphics, false);
+	}
+
+	/** @param example whether to show an example while the timer is closed */
+	Rectangle drawTimer(Ui ui, GuiGraphicsExtractor graphics, boolean example) {
 		placeOverlays();
-		if (timer != null) timer.draw(graphics);
+		Rectangle place = place(Overlays.Kind.TIMER);
+		if (timer != null && timer.painted()) timer.draw(graphics);
+		else if (example) drawExample(ui, Overlays.Kind.TIMER, place, "0:05:00", "The timer shows up here");
+		return place;
+	}
+
+	/** @param example whether to show an example while there are no pop-ups */
+	Rectangle drawNotes(Ui ui, GuiGraphicsExtractor graphics, boolean example) {
+		placeOverlays();
+		Rectangle place = place(Overlays.Kind.NOTES);
 		if (popups != null && !notes.isEmpty()) popups.draw(graphics);
+		else if (example) drawExample(ui, Overlays.Kind.NOTES, place, "Dark Auction", "Pop-ups show up here");
+		return place;
+	}
+
+	private void drawExample(Ui ui, Overlays.Kind kind, Rectangle place, String title, String text) {
+		boolean shadow = overlays.opacity(kind) < 50;
+		int middle = (int) place.getCenterY();
+		int x = place.x + ui.px(18);
+		ui.round(place.x, place.y, place.width, place.height, ui.px(12), overlays.background(kind));
+		ui.text(title, x, middle - ui.px(10), 14, true, Ui.TEXT, shadow);
+		ui.text(ui.cut(text, place.width - ui.px(28), 12, false), x, middle + ui.px(11), 12, false, Ui.MUTED, shadow);
+	}
+
+	/** Gives the timer and the pop-ups the background from the settings, or that of the planner's theme. */
+	void showBackgrounds() {
+		showBackground(timer, Overlays.Kind.TIMER, "#timer:not(.done)");
+		showBackground(popups, Overlays.Kind.NOTES, ".note");
+	}
+
+	private void showBackground(PageView page, Overlays.Kind kind, String box) {
+		if (page == null || !loaded.contains(page)) return;
+		String style = "";
+		if (overlays.ownBackground(kind)) {
+			int color = overlays.color(kind);
+			int opacity = overlays.opacity(kind);
+			style = String.format(Locale.ROOT, "%s{background:rgb(%d %d %d/%d%%)!important;box-shadow:none!important%s}", box,
+					color >> 16, color >> 8 & 0xFF, color & 0xFF, opacity,
+					opacity < 50 ? ";text-shadow:0 1px 2px #000,0 0 3px #000" : "")
+					+ (opacity == 0 ? box + "{border-color:transparent!important}" : "");
+		}
+		page.executeJavaScript("""
+				(() => {
+					let style = document.getElementById('overlayBackground');
+					if (!style) document.head.append(style = Object.assign(document.createElement('style'), { id: 'overlayBackground' }));
+					style.textContent = %s;
+				})()""".formatted(GSON.toJson(style)), PageServer.ORIGIN, 0);
+	}
+
+	Overlays overlays() {
+		return overlays;
 	}
 
 	/** The page at this place, or null. */
@@ -281,8 +345,7 @@ public final class PlannerApp {
 			movedY += (int) y;
 		} else if (dragged != null && dragged == timer) {
 			var window = Minecraft.getInstance().getWindow();
-			save("timerX", Math.clamp((timer.x + (int) x) / (float) Math.max(1, window.getWidth() - timer.width), 0, 1));
-			save("timerY", Math.clamp((timer.y + (int) y) / (float) Math.max(1, window.getHeight() - timer.height), 0, 1));
+			overlays.move(Overlays.Kind.TIMER, timer.x + (int) x, timer.y + (int) y, timer.width, timer.height, window.getWidth(), window.getHeight());
 			placeOverlays();
 		}
 	}
@@ -370,9 +433,10 @@ public final class PlannerApp {
 			case "player_remove_key" -> key.remove();
 			case "pins" -> save("pins", args.get("names"));
 			case "pins_overlay" -> {
-				return showsPins();
+				return overlays.on(Overlays.Kind.PINS);
 			}
-			case "pins_overlay_set" -> save(PINS_OVERLAY, args.get("on").getAsBoolean());
+			case "pins_overlay_set" -> overlays.on(Overlays.Kind.PINS, args.get("on").getAsBoolean());
+			case "overlays_edit" -> game(() -> Minecraft.getInstance().gui.setScreen(new OverlayScreen(this, PlannerClient.hud(), true)));
 			case "shared_changed" -> {
 				return shared().changed();
 			}
@@ -430,6 +494,8 @@ public final class PlannerApp {
 	}
 
 	private void showNotes(Note[] added, boolean sound) {
+		// Turned off, they must not make a sound either.
+		if (!overlays.shown(Overlays.Kind.NOTES) && !(Minecraft.getInstance().gui.screen() instanceof PlannerScreen)) return;
 		Set<Long> ids = new HashSet<>();
 		for (Note note : added) {
 			notes.add(new Note(++lastNote, note.title, note.text, sound && ids.isEmpty())); // One sound for all that arrive together.
@@ -444,11 +510,6 @@ public final class PlannerApp {
 
 	private void removeNotes(Set<Long> ids) {
 		if (notes.removeIf(note -> ids.contains(note.id))) emit(popups, "notifications-current", notes);
-	}
-
-	/** Whether the pinned recipes are shown while playing. They are, until the user turns that off in the settings. */
-	boolean showsPins() {
-		return !Boolean.FALSE.equals(settings.get(PINS_OVERLAY, Boolean.class));
 	}
 
 	/** The pinned recipes, in the order of the planner. */

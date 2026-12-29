@@ -2,20 +2,28 @@ package io.github.verplent.skyblockplanner.client;
 
 import io.github.verplent.skyblockplanner.Materials;
 import io.github.verplent.skyblockplanner.PlannerData;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
 
-/** Shows what the pinned recipes still need at the top left of the game, and the planner's timer and pop-ups. */
+/** Shows what the pinned recipes still need over the game, at the top left unless it was moved, and the planner's timer and pop-ups. */
 final class PinHud {
 	private static final int MATERIALS_PER_PIN = 6;
 
 	/** @param icon the item to show in front, or null */
 	private record Line(String text, String icon, int color, boolean title) {
 	}
+
+	/** What the settings show while nothing is pinned. */
+	private static final List<Line> EXAMPLE = List.of(
+			new Line("Titanium Drill DR-X655", "Titanium Drill DR-X655", Ui.tier("LEGENDARY"), true),
+			new Line("5,120 × Sludge Juice", "Sludge Juice", Ui.TEXT, false),
+			new Line("Your pinned items show up here", null, Ui.MUTED, false));
 
 	private final PlannerData data;
 	private final PlannerApp app;
@@ -28,34 +36,44 @@ final class PinHud {
 	}
 
 	void draw(GuiGraphicsExtractor graphics, DeltaTracker delta) {
-		if (Minecraft.getInstance().gui.screen() instanceof PlannerScreen) return; // It draws the overlays itself.
+		Screen screen = Minecraft.getInstance().gui.screen();
+		if (screen instanceof PlannerScreen || screen instanceof OverlayScreen) return; // They draw the overlays themselves.
 		Ui ui = new Ui(graphics);
-		if (app.showsPins()) drawPins(ui);
-		app.drawOverlays(graphics);
+		if (app.overlays().shown(Overlays.Kind.PINS)) drawPins(ui, false);
+		app.drawOverlays(ui, graphics, false);
 		ui.end();
 	}
 
-	private void drawPins(Ui ui) {
+	/**
+	 * @param example whether to show an example when there are no pins
+	 * @return where they are, or null if there is nothing to show
+	 */
+	Rectangle drawPins(Ui ui, boolean example) {
 		// Twice a second is enough, and does not cost any frames.
 		long now = System.currentTimeMillis();
 		if (now >= nextUpdate) {
 			nextUpdate = now + 500;
 			lines = update();
 		}
-		if (lines.isEmpty()) return;
+		List<Line> lines = this.lines.isEmpty() && example ? EXAMPLE : this.lines;
+		if (lines.isEmpty()) return null;
 		int row = ui.px(20);
 		int pad = ui.px(10);
 		int indent = ui.px(22);
 		int width = lines.stream().mapToInt(line -> indent + ui.textWidth(line.text, 12, line.title)).max().orElse(0);
-		int x = ui.px(8);
-		int y = ui.px(8);
-		ui.round(x, y, width + 2 * pad, lines.size() * row + pad, ui.px(10), 0xD0141416);
+		Overlays overlays = app.overlays();
+		Rectangle place = new Rectangle(width + 2 * pad, lines.size() * row + pad);
+		int x = place.x = overlays.x(Overlays.Kind.PINS, place.width, ui.width, ui.px(8));
+		int y = place.y = overlays.y(Overlays.Kind.PINS, place.height, ui.height, ui.px(8));
+		ui.round(x, y, place.width, place.height, ui.px(10), overlays.background(Overlays.Kind.PINS));
+		boolean shadow = overlays.opacity(Overlays.Kind.PINS) < 50;
 		y += pad / 2;
 		for (Line line : lines) {
 			if (line.icon != null) ui.icon(data, line.icon, x + pad, y + ui.px(2), ui.px(16));
-			ui.text(line.text, x + pad + indent, y + row / 2, 12, line.title, line.color);
+			ui.text(line.text, x + pad + indent, y + row / 2, 12, line.title, line.color, shadow);
 			y += row;
 		}
+		return place;
 	}
 
 	private List<Line> update() {

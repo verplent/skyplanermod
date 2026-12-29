@@ -2,6 +2,7 @@ package io.github.verplent.skyblockplanner.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import io.github.verplent.skyblockplanner.PlannerData;
+import java.awt.Rectangle;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -124,6 +125,14 @@ final class Ui {
 		round(x + line, y + line, w - 2 * line, h - 2 * line, radius - line, color);
 	}
 
+	void outline(Rectangle place, int color) {
+		int line = Math.max(1, (int) scale);
+		fill(place.x, place.y, place.width, line, color);
+		fill(place.x, place.y + place.height - line, place.width, line, color);
+		fill(place.x, place.y + line, line, place.height - 2 * line, color);
+		fill(place.x + place.width - line, place.y + line, line, place.height - 2 * line, color);
+	}
+
 	void progress(int x, int y, int w, double share) {
 		int h = px(6);
 		round(x, y, w, h, h / 2, 0xFF2A2A2F);
@@ -143,10 +152,15 @@ final class Ui {
 
 	/** Draws the text with its capital letters centered on the given height, and returns where it ends. */
 	int text(String text, int x, int middle, int size, boolean bold, int color) {
+		return text(text, x, middle, size, bold, color, false);
+	}
+
+	/** @param shadow for text that has no dark background */
+	int text(String text, int x, int middle, int size, boolean bold, int color, boolean shadow) {
 		// The game puts the bottom of the letters 7 below the given height, whatever the size of the font.
 		int bottom = middle + Math.round(size * scale * 0.364f);
 		Component styled = styled(text, size, bold);
-		graphics.text(font, styled, x, bottom - 7, color, false);
+		graphics.text(font, styled, x, bottom - 7, color, shadow);
 		return x + font.width(styled);
 	}
 

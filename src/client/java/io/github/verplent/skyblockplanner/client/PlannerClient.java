@@ -20,9 +20,11 @@ public final class PlannerClient implements ClientModInitializer {
 	private static final String ID = "skyblock-planner";
 	private static PlannerData data;
 	private static PlannerApp app;
+	private static PinHud hud;
 
 	/** The search text to open the planner with on the next tick, or null. */
 	private String open;
+	private boolean openOverlays;
 
 	@Override
 	public void onInitializeClient() {
@@ -32,6 +34,7 @@ public final class PlannerClient implements ClientModInitializer {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+		hud = new PinHud(data, app);
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> app.start());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> app.stop());
 
@@ -43,12 +46,20 @@ public final class PlannerClient implements ClientModInitializer {
 			for (String name : new String[] {"sp", "skyplanner"}) {
 				dispatcher.register(LiteralArgumentBuilder.<FabricClientCommandSource>literal(name)
 						.executes(context -> openNextTick(""))
+						.then(LiteralArgumentBuilder.<FabricClientCommandSource>literal("overlays").executes(context -> {
+							openOverlays = true;
+							return 1;
+						}))
 						.then(RequiredArgumentBuilder.<FabricClientCommandSource, String>argument("item", StringArgumentType.greedyString())
 								.executes(context -> openNextTick(StringArgumentType.getString(context, "item")))));
 			}
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			if (openOverlays) {
+				client.gui.setScreen(new OverlayScreen(app, hud, false));
+				openOverlays = false;
+			}
 			if (OpenKey.pressed(client)) open = "";
 			if (open != null) {
 				client.gui.setScreen(new PlannerScreen(app));
@@ -58,7 +69,7 @@ public final class PlannerClient implements ClientModInitializer {
 			OpenKey.endTick(client);
 		});
 
-		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "pins"), new PinHud(data, app)::draw);
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "pins"), hud::draw);
 	}
 
 	/** Called for every key that goes down. */
@@ -73,6 +84,10 @@ public final class PlannerClient implements ClientModInitializer {
 
 	public static PlannerData data() {
 		return data;
+	}
+
+	static PinHud hud() {
+		return hud;
 	}
 
 	public static PlannerApp app() {

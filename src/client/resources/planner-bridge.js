@@ -62,6 +62,23 @@
     return url && openOutside(url) ? null : open.call(this, url, ...rest);
   };
 
+  // The mod has a screen of its own for everything that it shows over the game. That also has the switch for the pins.
+  addEventListener('DOMContentLoaded', () => {
+    const settings = document.getElementById('pinsOverlaySettings');
+    if (!settings) return;
+    settings.querySelector('label')?.remove();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'overlaySettings';
+    button.textContent = 'Overlay settings';
+    button.title = 'Turn the overlays on or off, move them and change their background';
+    button.onclick = () => {
+      document.getElementById('settings').open = false;
+      invoke('overlays_edit');
+    };
+    settings.append(button);
+  });
+
   // The pinned recipes are also shown while playing.
   if (location.pathname !== '/index.html') return;
   let last;
