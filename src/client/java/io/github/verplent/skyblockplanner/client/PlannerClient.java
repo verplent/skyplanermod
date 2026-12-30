@@ -35,6 +35,7 @@ public final class PlannerClient implements ClientModInitializer {
 	private static Hotm hotm;
 	private static PlayerData playerData;
 	private static Guides guides;
+	private static io.github.verplent.skyblockplanner.Trails trails;
 	private static Players players;
 	private static PlannerApp app;
 	private static PinHud hud;
@@ -50,6 +51,7 @@ public final class PlannerClient implements ClientModInitializer {
 		hotm = Hotm.load();
 		playerData = PlayerData.load();
 		guides = Guides.load();
+		trails = io.github.verplent.skyblockplanner.Trails.load();
 		players = new Players();
 		try {
 			app = new PlannerApp(FabricLoader.getInstance().getConfigDir().resolve(ID));
@@ -121,6 +123,10 @@ public final class PlannerClient implements ClientModInitializer {
 
 	static Guides guides() {
 		return guides;
+	}
+
+	static io.github.verplent.skyblockplanner.Trails trails() {
+		return trails;
 	}
 
 	static PlayerData playerData() {

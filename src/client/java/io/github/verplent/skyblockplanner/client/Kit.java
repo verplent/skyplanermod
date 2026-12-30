@@ -43,6 +43,7 @@ final class Kit {
 	private final PlannerScreen s;
 	private final Set<String> folds = new HashSet<>();
 	private final Map<String, NumberBox> boxes = new HashMap<>();
+	private final Map<String, TextBox> texts = new HashMap<>();
 	private final Map<Object, Layout> layouts = new LinkedHashMap<>(64, 0.75f, true) {
 		@Override
 		protected boolean removeEldestEntry(Map.Entry<Object, Layout> eldest) {
@@ -263,11 +264,17 @@ final class Kit {
 	/** A box for a number, with its label above, like the desktop's fields. Returns where it ends. */
 	int number(String key, String label, double value, int x, int y, int w, DoubleConsumer change) {
 		Ui ui = s.ui;
-		NumberBox box = boxes.computeIfAbsent(key, NumberBox::new);
-		box.change = change;
 		ui.text(ui.cut(label, w, 13, Weight.REGULAR), x, y + px(5) + px(9), 13, Weight.REGULAR, 0xFFC5C5CE);
 		int top = y + px(5) + px(19) + px(6);
-		Rectangle place = new Rectangle(x, top, w, px(44));
+		return numberBox(key, value, x, top, w, px(44), change) + px(5);
+	}
+
+	/** A box for a number without a label, as tall as it is asked. Returns where it ends. */
+	int numberBox(String key, double value, int x, int top, int w, int h, DoubleConsumer change) {
+		Ui ui = s.ui;
+		NumberBox box = boxes.computeIfAbsent(key, NumberBox::new);
+		box.change = change;
+		Rectangle place = new Rectangle(x, top, w, h);
 		boolean typing = s.field == box;
 		ui.box(place.x, place.y, w, place.height, px(9), DEEP, typing ? ACCENT : s.overContent(place) ? 0xFF4A4A50 : EDGE);
 		String shown = typing ? box.text.toString() : Library2.plain(value);
@@ -278,7 +285,28 @@ final class Kit {
 			s.field = box;
 			s.allSelected = true;
 		}));
-		return top + place.height + px(5);
+		return top + place.height;
+	}
+
+	/** A box to type text in, with grey text while it is empty. Returns where it ends. */
+	int textBox(String key, String placeholder, String value, int x, int y, int w, Consumer<String> change) {
+		Ui ui = s.ui;
+		TextBox box = texts.computeIfAbsent(key, TextBox::new);
+		box.change = change;
+		if (s.field != box) {
+			box.text.setLength(0);
+			box.text.append(value == null ? "" : value);
+		}
+		Rectangle place = new Rectangle(x, y, w, px(41));
+		boolean typing = s.field == box;
+		ui.box(place.x, place.y, w, place.height, px(9), DEEP, typing ? ACCENT : s.overContent(place) ? 0xFF4A4A50 : EDGE);
+		boolean empty = box.text.isEmpty();
+		s.input(empty ? placeholder : box.text.toString(), x + px(12), (int) place.getCenterY(), w - px(24), 14, empty, typing);
+		s.next.add(new Control("~text:" + key, place, () -> {
+			s.field = box;
+			s.allSelected = false;
+		}));
+		return y + place.height;
 	}
 
 	/** A dropdown with its label above. Returns where it ends. */
@@ -525,6 +553,34 @@ final class Kit {
 				parsed = 0;
 			}
 			if (change != null) change.accept(Math.max(0, parsed));
+		}
+
+		@Override
+		public void enter() {
+			s.field = null;
+		}
+	}
+
+	private final class TextBox implements Box {
+		final String key;
+		final StringBuilder text = new StringBuilder();
+		Consumer<String> change;
+
+		TextBox(String key) {
+			this.key = key;
+		}
+
+		@Override
+		public String text() {
+			return text.toString();
+		}
+
+		@Override
+		public void text(String value) {
+			String kept = value.length() > 60 ? value.substring(0, 60) : value;
+			text.setLength(0);
+			text.append(kept);
+			if (change != null) change.accept(kept);
 		}
 
 		@Override

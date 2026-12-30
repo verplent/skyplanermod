@@ -114,7 +114,14 @@ server.listen(0, '127.0.0.1', async () => {
       [...b.querySelector('.v713-icon').classList].find((c) => c !== 'v713-icon').replace('v713-', '')]);
     return { recipes, quick };
   });
+  // The trails of the Mining page, read as the page builds them, and their pictures drawn from the page's vector art.
+  const trails = await page.evaluate(TRAILS);
+  const trailsExtra = await page.evaluate(TRAILS_EXTRA);
+  const trailIcons = await page.evaluate(TRAIL_ICONS);
   fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'trails.json'), JSON.stringify(trails));
+  fs.writeFileSync(path.join(out, 'trails-extra.json'), JSON.stringify(trailsExtra));
+  fs.writeFileSync(path.join(out, 'trail-icons.json'), JSON.stringify(trailIcons));
   fs.writeFileSync(path.join(out, 'guides.json'), JSON.stringify(guides));
   fs.writeFileSync(path.join(out, 'guides-extra.json'), JSON.stringify(guidesExtra));
   fs.writeFileSync(path.join(out, 'hotm.json'), JSON.stringify(hotm));
@@ -125,3 +132,74 @@ server.listen(0, '127.0.0.1', async () => {
   await browser.close();
   server.close();
 });
+
+function TRAILS() {
+  const leaf = (x) => x.items ? { name: x.name, diff: x.diff, items: x.items.map(leaf) } : Object.fromEntries(Object.entries(x).filter(([k, v]) => v !== undefined && !(Array.isArray(v) && !v.length) && v !== ''));
+  const modes = ['speed', 'fortune', ...Object.keys(v7ExtraLabels)];
+  const out = { labels: Object.fromEntries(modes.map((m) => [m, v7Labels[m]])), stats: v7ExtraStats, groups: {}, cond: {}, temp: {}, refs: {},
+    gear: Object.keys(s78OriginalGroups).filter((m) => m !== 'essence'), tools: s78Tools, armors: s78Armors, drill: v7Drill,
+    armorNames: Object.fromEntries(s78Armors.filter((a) => a !== 'None').map((a) => [a, s78ArmorNames(a)])), toolPlans: v7ToolPlans.map(leaf), meta: {} };
+  for (const m of modes) {
+    out.groups[m] = (s78OriginalGroups[m] || v7Groups[m]).map(leaf);
+    out.cond[m] = (v7ExtraCond[m] || []).map(leaf);
+    out.temp[m] = v7Temp[m] || [];
+    out.refs[m] = v73Refs[m] || [];
+  }
+  for (const [n, v] of v7Meta) out.meta[n] = v;
+  out.accessories = progression.accessories(V7A);
+  out.shards = progression.shards(V7H);
+  const names = (x) => x.items ? [x.name, ...x.items.flatMap(names)] : [x.name];
+  const all = new Set([...modes.flatMap((m) => [...out.groups[m], ...out.cond[m]]).flatMap(names), ...V7A.map((a) => a[0]), ...V7H.map((h) => h[0] + ' Shard')]);
+  out.links = Object.fromEntries([...all].map((n) => [n, mobCatalog.find((m) => m.n.toLowerCase() === n.toLowerCase()) ? 'mob' : D[n] ? 'recipe' : '']));
+  return out;
+}
+
+function TRAILS_EXTRA() {
+  const names = new Set();
+  const walk = (x) => { names.add(x.name); (x.items || []).forEach(walk); };
+  for (const m of Object.keys(v7Labels)) {
+    (s78OriginalGroups[m] || v7Groups[m] || []).forEach(walk);
+    (v7ExtraCond[m] || []).forEach(walk);
+    (v7Temp[m] || []).forEach((n) => names.add(n));
+  }
+  v7ToolPlans.forEach(walk);
+  s78Tools.forEach((n) => names.add(n));
+  s78Armors.forEach((n) => names.add(n));
+  for (const a of V7A) names.add(a[0]);
+  for (const h of V7H) { names.add(h[0] + ' Shard'); names.add(h[1]); }
+  for (const r of Object.values(s78Fusion)) for (const x of r) { names.add(x[0] + ' Shard'); names.add(x[2] + ' Shard'); }
+  for (const m of mobCatalog) for (const d of m.drops) names.add(d.name);
+  names.add('Ice Essence');
+  names.add('Crimson Essence');
+  const icons = {};
+  for (const n of names) { const s = itemIcon(n)?.getAttribute?.('src'); if (s) icons[n] = s; }
+  const mobs = mobCatalog.map((m) => { const i = mobIcon(m); return { ...m, icon: i.tagName === 'IMG' ? i.getAttribute('src') : null, symbol: i.tagName === 'IMG' ? null : i.textContent }; });
+  return { icons, mobs, spawns: s78MobSpawns, levels: s78Levels, fusion: s78Fusion, colors: s78Colors };
+}
+
+async function TRAIL_ICONS() {
+  const toPng = async (node) => {
+    if (node.tagName.toLowerCase() === 'img') return node.getAttribute('src');
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const vb = (node.getAttribute('viewBox') || '0 0 32 32').split(/\s+/).map(Number);
+    g.scale(64 / vb[2], 64 / vb[3]);
+    g.translate(-vb[0], -vb[1]);
+    for (const el of node.querySelectorAll('path,rect,circle,ellipse,polygon')) {
+      const fill = el.getAttribute('fill') || getComputedStyle(el).fill;
+      g.globalAlpha = +(el.getAttribute('opacity') || 1);
+      g.fillStyle = fill === 'currentColor' ? getComputedStyle(node).color : fill;
+      const t = el.tagName.toLowerCase();
+      if (t === 'path') g.fill(new Path2D(el.getAttribute('d')));
+      else if (t === 'rect') g.fillRect(+el.getAttribute('x') || 0, +el.getAttribute('y') || 0, +el.getAttribute('width'), +el.getAttribute('height'));
+      else if (t === 'circle' || t === 'ellipse') { g.beginPath(); g.ellipse(+el.getAttribute('cx'), +el.getAttribute('cy'), +(el.getAttribute('r') || el.getAttribute('rx')), +(el.getAttribute('r') || el.getAttribute('ry')), 0, 0, 7); g.fill(); }
+      else if (t === 'polygon') { const p = el.getAttribute('points').trim().split(/[\s,]+/).map(Number); g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.fill(); }
+    }
+    return c.toDataURL('image/png');
+  };
+  const icons = {};
+  for (const b of document.querySelectorAll('#trailsMenu button')) { const f = b.querySelector('.v713-icon .v713-front'); if (f) icons[b.innerText.trim().replace(/›$/, '').trim()] = await toPng(f); }
+  for (const b of document.querySelectorAll('#v713Quick button')) { const f = b.querySelector('.v713-icon .v713-front'); const t = b.querySelector('strong').textContent; if (f && !icons[t]) icons[t] = await toPng(f); }
+  return icons;
+}

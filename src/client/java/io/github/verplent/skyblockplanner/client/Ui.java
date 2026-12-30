@@ -331,6 +331,7 @@ final class Ui {
 			int count = 0;
 			for (PlannerData.Item item : PlannerClient.data().items().values()) count = Math.max(count, item.icon() + 1);
 			count = Math.max(count, PlannerClient.library().iconCount());
+			count = Math.max(count, PlannerClient.trails().iconCount());
 			iconHeight = Math.ceilDiv(count, ICON_COLUMNS) * ICON;
 		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS, x, y, index % ICON_COLUMNS * ICON, index / ICON_COLUMNS * ICON,

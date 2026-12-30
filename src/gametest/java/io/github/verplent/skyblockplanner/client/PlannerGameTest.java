@@ -85,6 +85,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			hotmCalculator();
 			playerInspector();
 			guidePages();
+			trailPages();
 			scrolling();
 			timerAndPopups();
 			sizes();
@@ -138,6 +139,109 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	}
 
 	/** The pages of the skills, bosses and areas, with their planners, checklists and tables. */
+	private void trailPages() {
+		List<String> menu = context.computeOnClient(client -> screen().trailPage.menu());
+		check(menu.size() == 15, "There are " + menu.size() + " trail pages");
+		for (String key : menu) {
+			clickPlanner("nav:trail:" + key);
+			check(screen().page() == PlannerScreen.Page.TRAIL && key.equals(context.computeOnClient(client -> screen().trail())), key + " did not open");
+		}
+
+		// A trail counts what is filled in, for the gear picked.
+		clickPlanner("nav:trail:speed");
+		settle();
+		context.takeScreenshot("trail-speed");
+		reveal("~fold:trail:speed:Heart of the Mountain");
+		clickPlanner("fold:trail:speed:Heart of the Mountain");
+		reveal("~number:trail:Mining Speed");
+		clickPlanner("number:trail:Mining Speed");
+		context.getInput().typeChars("30");
+		press(InputConstants.KEY_RETURN);
+		check(context.computeOnClient(client -> screen().trailPage.saved().have.get("Mining Speed")) == 30, "The perk level was not kept");
+		settle();
+		context.takeScreenshot("trail-speed-hotm");
+		reveal("~select:gear:speed:1");
+		clickPlanner("select:gear:speed:1");
+		revealChoice("~choice:Diamond Pickaxe");
+		clickPlanner("choice:Diamond Pickaxe");
+		check("Diamond Pickaxe".equals(context.computeOnClient(client -> screen().trailPage.saved().gear.get("speed")[1])), "The tool was not picked");
+		reveal("~fold:trail:speed:Diamond Pickaxe · selected");
+		clickPlanner("fold:trail:speed:Diamond Pickaxe · selected");
+		reveal("~trailcheck:Diamond Pickaxe");
+		clickPlanner("trailcheck:Diamond Pickaxe");
+		check(context.computeOnClient(client -> screen().trailPage.saved().have.get("Diamond Pickaxe")) == 1, "The tool was not ticked");
+		settle();
+		context.takeScreenshot("trail-speed-tool");
+		// Further down, the progress stays at the top.
+		context.getInput().setCursorPos(middleOf("~trailcheck:Diamond Pickaxe")[0] + 400, middleOf("~trailcheck:Diamond Pickaxe")[1]);
+		for (int i = 0; i < 6; i++) context.getInput().scroll(-1);
+		settle();
+		context.takeScreenshot("trail-speed-pinned");
+		reveal("~link:Diamond Pickaxe");
+		clickPlanner("link:Diamond Pickaxe");
+		check(screen().page() != PlannerScreen.Page.TRAIL || !"speed".equals(context.computeOnClient(client -> screen().trail())), "The link did not open");
+		settle();
+		context.takeScreenshot("trail-link");
+		clickPlanner("back");
+
+		clickPlanner("nav:trail:fortune");
+		settle();
+		context.takeScreenshot("trail-fortune");
+		clickPlanner("nav:trail:essence");
+		settle();
+		context.takeScreenshot("trail-essence");
+
+		// The accessories count Magical Power, the attributes their shards.
+		clickPlanner("nav:trail:accessories");
+		String first = context.computeOnClient(client -> PlannerClient.trails().accessories().getFirst().name());
+		clickPlanner("trailcheck:" + first);
+		check(context.computeOnClient(client -> PlannerClient.trails().magicalPower(key -> screen().trailPage.saved().have.getOrDefault(key, 0.0))) > 0,
+				"The accessory did not count");
+		settle();
+		context.takeScreenshot("trail-accessories");
+		clickPlanner("nav:trail:hunting");
+		settle();
+		context.takeScreenshot("trail-hunting");
+		clickPlanner("nav:trail:calendar");
+		settle();
+		context.takeScreenshot("trail-calendar");
+
+		// The mobs can be searched.
+		clickPlanner("nav:trail:mobs");
+		clickPlanner("mob:Miner Zombie");
+		check("Miner Zombie".equals(context.computeOnClient(client -> screen().trailPage.saved().mob)), "The mob was not chosen");
+		settle();
+		context.takeScreenshot("trail-mob");
+		clickPlanner("text:mobs");
+		context.getInput().typeChars("glacite");
+		press(InputConstants.KEY_RETURN);
+		check("glacite".equals(context.computeOnClient(client -> screen().trailPage.saved().query)), "The search was not kept");
+		settle();
+		context.takeScreenshot("trail-mob-search");
+		clickPlanner("text:mobs");
+		for (int i = 0; i < 7; i++) press(InputConstants.KEY_BACKSPACE);
+		press(InputConstants.KEY_RETURN);
+
+		// The Mining page's shortcuts open them.
+		clickPlanner("nav:guide:MINING");
+		reveal("~quick:speed");
+		clickPlanner("quick:speed");
+		check(screen().page() == PlannerScreen.Page.TRAIL && "speed".equals(context.computeOnClient(client -> screen().trail())), "The shortcut did not open the trail");
+	}
+
+	/** Scrolls an open dropdown's list with the mouse wheel until the choice can be seen. */
+	private void revealChoice(String choice) {
+		String any = context.computeOnClient(client -> screen().controlNames().stream().filter(n -> n.startsWith("~choice:")).findFirst().orElseThrow());
+		int[] at = middleOf(any);
+		context.getInput().setCursorPos(at[0], at[1]);
+		for (int direction : new int[] {1, -1}) {
+			for (int i = 0; i < 40 && !context.computeOnClient(client -> screen().controlNames().contains(choice)); i++) {
+				context.getInput().scroll(direction);
+				context.waitTicks(1);
+			}
+		}
+	}
+
 	private void guidePages() {
 		List<String> pages = context.computeOnClient(client -> PlannerClient.guides().pages());
 		check(pages.size() == 15, "There are " + pages.size() + " guide pages");
@@ -528,6 +632,9 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			return nodes.stream().anyMatch(node -> node.have() > 0);
 		});
 		check(counted, "The carried diamonds do not count for the drill");
+		// A run before this one may have left it pinned.
+		context.runOnClient(client -> app().pin("Titanium Drill DR-X555", false));
+		settle();
 		clickPlanner("pin");
 		check(app().pins().contains("Titanium Drill DR-X555"), "The drill was not pinned: " + app().pins());
 		context.takeScreenshot("recipe");

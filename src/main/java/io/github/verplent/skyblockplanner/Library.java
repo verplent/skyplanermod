@@ -143,7 +143,9 @@ public final class Library {
 
 	/** How many icons the library has in textures/icons.png, at most. */
 	public int iconCount() {
-		return byId.values().stream().mapToInt(entry -> entry.icon + 1).max().orElse(0);
+		int most = byId.values().stream().mapToInt(entry -> entry.icon + 1).max().orElse(0);
+		for (int icon : nav.values()) most = Math.max(most, icon + 1);
+		return Math.max(most, logo + 1);
 	}
 
 	/** The entry of an id, also of the ids of merged duplicates. */

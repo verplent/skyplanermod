@@ -33,7 +33,7 @@ import net.minecraft.network.chat.Component;
  */
 public final class PlannerScreen extends Screen {
 	enum Page {
-		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), GUIDE("Guide"),
+		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), GUIDE("Guide"), TRAIL("Trail"),
 		SETTINGS("Settings");
 
 		final String title;
@@ -155,6 +155,11 @@ public final class PlannerScreen extends Screen {
 	final PlayerPage players;
 	final Kit kit;
 	final GuidePage guidePage;
+	final TrailPage trailPage;
+	/** What a page draws at the top of the content after the page, while it scrolls. */
+	Runnable pinned;
+	/** The trail, or another Mining page, on the TRAIL page, like speed. */
+	private String trail = "speed";
 	/** The page of a skill, a boss or an area on the GUIDE page, like FARMING. */
 	private String guide;
 	private double sideScroll;
@@ -170,6 +175,7 @@ public final class PlannerScreen extends Screen {
 		this.players = new PlayerPage(this);
 		this.kit = new Kit(this);
 		this.guidePage = new GuidePage(this, kit);
+		this.trailPage = new TrailPage(this, kit);
 		String search = app.takeSearch();
 		if (!search.isEmpty()) setQuery(search);
 		else updateResults();
@@ -234,7 +240,7 @@ public final class PlannerScreen extends Screen {
 	// ---- What is shown ----
 
 	private Route route() {
-		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : page == Page.GUIDE ? guide : null);
+		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : page == Page.GUIDE ? guide : page == Page.TRAIL ? trail : null);
 	}
 
 	private void go(Route to) {
@@ -253,6 +259,8 @@ public final class PlannerScreen extends Screen {
 			entry = to.key;
 		} else if (to.page == Page.GUIDE) {
 			guide = to.key;
+		} else if (to.page == Page.TRAIL) {
+			trail = to.key;
 		}
 		scroll = 0;
 		choosing = null;
@@ -282,8 +290,22 @@ public final class PlannerScreen extends Screen {
 	Runnable shortcut(String key) {
 		return switch (key) {
 			case "hotm" -> () -> show(Page.HOTM);
-			default -> null;
+			default -> trailPage.has(key) ? () -> openTrail(key) : null;
 		};
+	}
+
+	/** Whether an item has a recipe page. */
+	boolean hasRecipe(String name) {
+		return data.items().containsKey(name);
+	}
+
+	/** A trail of the Mining page, or its accessories, attributes, calendar or mobs. */
+	void openTrail(String key) {
+		go(new Route(Page.TRAIL, key));
+	}
+
+	String trail() {
+		return trail;
 	}
 
 	String guide() {
@@ -362,8 +384,12 @@ public final class PlannerScreen extends Screen {
 			case PLAYER -> players.draw(left, top, width);
 			case HOTM -> hotm.draw(left, top, width);
 			case GUIDE -> guidePage.draw(guide, left, top, width);
+			case TRAIL -> trailPage.draw(trail, left, top, width);
 			case SETTINGS -> drawSettings(left, top, width);
 		};
+		// A page's header that stays at the top while the page scrolls under it.
+		if (pinned != null) pinned.run();
+		pinned = null;
 		ui.endScissor();
 		maxScroll = Math.max(0, bottom + ui.px(PAD) + (int) scroll - content.y - content.height);
 		scroll = Math.clamp(scroll, 0, maxScroll);
@@ -449,6 +475,9 @@ public final class PlannerScreen extends Screen {
 		y = navEntry("player", "Player inspector", "Player inspector", page == Page.PLAYER, () -> show(Page.PLAYER), x, y, w);
 		y = navHeading("Mining tools", x, y);
 		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
+		y = navHeading("Trails", x, y);
+		for (String key : trailPage.menu()) y = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), page == Page.TRAIL && trailPage.selected(key, trail),
+				() -> openTrail(key), x, y, w);
 		y = navHeading("In the game", x, y);
 		y = navEntry("timer", "Event calendar", "Timer: " + (app.timer().open() ? "on" : "off"), false, () -> app.timer().toggleOpen(), x, y, w);
 		y = navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
@@ -1646,7 +1675,7 @@ public final class PlannerScreen extends Screen {
 				choosing = null;
 				return true;
 			}
-			if (field instanceof Kit.Box && !control.name.startsWith("~number:")) field = null;
+			if (field instanceof Kit.Box && !control.name.startsWith("~number:") && !control.name.startsWith("~text:")) field = null;
 			control.action.run();
 			return true;
 		}

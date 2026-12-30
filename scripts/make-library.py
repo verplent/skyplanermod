@@ -13,6 +13,8 @@ import base64
 import io
 import json
 import re
+import subprocess
+import urllib.parse
 import sys
 from pathlib import Path
 
@@ -82,6 +84,21 @@ def entry(item_id, item):
 entries = [entry(item['id'], item) for item in library['order']]
 others = [entry(item_id, item) for item_id, item in library['extra'].items()]
 nav = {label: icon(source) for label, source in library['nav']}
+
+# The trails of the Mining page, its accessories, attributes and mobs. Their pictures join the sheet, the trails'
+# own pictures the side menu's.
+trails = json.loads((read / 'trails.json').read_text('utf-8'))
+trails.update(json.loads((read / 'trails-extra.json').read_text('utf-8')))
+for label, source in json.loads((read / 'trail-icons.json').read_text('utf-8')).items():
+    nav.setdefault(label, icon(source))
+trails['icons'] = {name: icon(source) for name, source in trails['icons'].items()}
+for mob in trails['mobs']:
+    mob['icon'] = icon(mob.pop('icon'))
+    for key in ('url', 'aliases'):
+        mob.pop(key, None)
+trails['meta'] = {name: {k: v for k, v in meta.items() if v and k != 'wiki'} for name, meta in trails['meta'].items()}
+trails['meta'] = {name: meta for name, meta in trails['meta'].items() if meta}
+(data / 'trails.json').write_text(json.dumps(trails, ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
 lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in entries]
 other_lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in others]
 (data / 'library.json').write_text('{"format":1,\n"logo":' + str(icon(library['logo'])) + ',\n"nav":' + json.dumps(nav, ensure_ascii=False, separators=(',', ':'))
@@ -95,10 +112,15 @@ lines = [f'{json.dumps(name)}:{json.dumps(item, separators=(",", ":"))}' for nam
 def picture(source):
     """An icon is a path in the planner's pages or a data URL."""
     try:
+        if source.startswith('data:image/svg+xml,'):
+            # The planner's own drawn pictures: rsvg-convert draws them, where it is installed.
+            svg = urllib.parse.unquote(source.split(',', 1)[1]).encode()
+            png = subprocess.run(['rsvg-convert', '-w', str(CELL), '-h', str(CELL)], input=svg, capture_output=True, check=True).stdout
+            return Image.open(io.BytesIO(png))
         if source.startswith('data:'):
             return Image.open(io.BytesIO(base64.b64decode(source.split(',', 1)[1])))
         return Image.open(planner / 'src' / source.lstrip('/'))
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.CalledProcessError):
         print('No picture for', source[:60])
         return Image.new('RGBA', (CELL, CELL))
 
