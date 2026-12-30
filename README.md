@@ -64,7 +64,13 @@ The items and recipes come from the desktop planner. After it changed there, run
 node scripts/export-data.js ../skyblock-planner
 ```
 
-New items also need their icons. `scripts/make-assets.py` says how to make them. The icons are in the order of the items, so always run it after the data changed.
+Then the item library, with every item's details and icon, and the fonts, which have the letters of all its names (Python with Pillow and fontTools):
+
+```
+node scripts/read-library.js ../skyblock-planner build
+python scripts/make-library.py ../skyblock-planner build
+python scripts/make-fonts.py /usr/share/fonts/noto
+```
 
 `runLoaderGameTest` runs the same test with the finished jars: the loader is in the `mods` folder and downloads a newer build from a local release. GitHub uses this one.
 

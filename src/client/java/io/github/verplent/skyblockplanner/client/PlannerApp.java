@@ -151,6 +151,21 @@ public final class PlannerApp {
 		Thread.startVirtualThread(() -> sharePins(list));
 	}
 
+	/** The ids that were saved from the library, like ◇ Save item of the desktop planner. */
+	List<String> saved() {
+		String[] ids = settings.get("saved", String[].class);
+		return ids == null ? List.of() : List.of(ids);
+	}
+
+	boolean isSaved(String id) {
+		return saved().contains(id);
+	}
+
+	void setSaved(String id, boolean on) {
+		Set<String> ids = new LinkedHashSet<>(saved());
+		if (on ? ids.add(id) : ids.remove(id)) save("saved", List.copyOf(ids));
+	}
+
 	/** The progress shared with the desktop planner, or null if it is not installed. */
 	private static SharedProgress shared() {
 		Path folder = SharedProgress.desktopFolder();

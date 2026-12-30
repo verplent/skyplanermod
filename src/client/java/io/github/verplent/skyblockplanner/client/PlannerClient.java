@@ -3,6 +3,7 @@ package io.github.verplent.skyblockplanner.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.LoaderSwap;
 import io.github.verplent.skyblockplanner.PlannerData;
 import java.io.IOException;
@@ -27,6 +28,7 @@ public final class PlannerClient implements ClientModInitializer {
 	/** The test of the new loader has its own release. */
 	private static final String LOADER_RELEASE = System.getProperty("skyblock-planner.loader-release");
 	private static PlannerData data;
+	private static Library library;
 	private static PlannerApp app;
 	private static PinHud hud;
 
@@ -37,6 +39,7 @@ public final class PlannerClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		data = PlannerData.load();
+		library = Library.load();
 		try {
 			app = new PlannerApp(FabricLoader.getInstance().getConfigDir().resolve(ID));
 		} catch (IOException e) {
@@ -95,6 +98,10 @@ public final class PlannerClient implements ClientModInitializer {
 
 	public static PlannerData data() {
 		return data;
+	}
+
+	public static Library library() {
+		return library;
 	}
 
 	static PinHud hud() {

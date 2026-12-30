@@ -13,7 +13,7 @@ import java.util.Map;
 
 /** The planner's data. scripts/export-data.js writes the JSON from the desktop planner. */
 public final class PlannerData {
-	private static final int FORMAT = 2;
+	private static final int FORMAT = 3;
 
 	/**
 	 * @param slots what is in each slot, null for an empty one. Crafting has nine slots.
@@ -34,12 +34,16 @@ public final class PlannerData {
 		}
 	}
 
-	/** @param ids the SkyBlock ids of the item, empty for things that are not items */
-	public record Item(List<String> ids, String tier, List<Recipe> recipes) {
+	/**
+	 * @param ids the SkyBlock ids of the item, empty for things that are not items
+	 * @param icon its place in textures/icons.png, -1 for none
+	 */
+	public record Item(List<String> ids, String tier, List<Recipe> recipes, Integer icon) {
 		public Item {
 			ids = ids == null ? List.of() : ids;
 			tier = tier == null ? "COMMON" : tier;
 			recipes = recipes == null ? List.of() : recipes;
+			icon = icon == null ? -1 : icon;
 		}
 	}
 

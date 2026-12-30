@@ -1,16 +1,23 @@
 package io.github.verplent.skyblockplanner.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.Materials;
 import io.github.verplent.skyblockplanner.PlannerData;
+import io.github.verplent.skyblockplanner.client.Ui.Weight;
 import java.awt.Rectangle;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,12 +27,13 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * The planner, drawn by the game itself in the look of the desktop planner: the item library, the recipe and materials
- * of each item, the pinned items and the settings. Everything is in pixels of the window, see {@link Ui}.
+ * The planner, drawn by the game itself in the look of the desktop planner: its side menu and top bar, the item
+ * library with the details of every item, the recipes with what they take, the pinned items and the settings. All
+ * sizes are the desktop planner's, in pixels of the window, see {@link Ui}.
  */
 public final class PlannerScreen extends Screen {
 	enum Page {
-		LIBRARY("Item library"), ITEM("Item"), PINNED("Pinned"), SETTINGS("Settings");
+		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), SETTINGS("Settings");
 
 		final String title;
 
@@ -34,35 +42,81 @@ public final class PlannerScreen extends Screen {
 		}
 	}
 
+	/** A page and what it shows, for Back and Forward. */
+	private record Route(Page page, String key) {
+	}
+
 	/** Something to click on. */
 	private record Control(String name, Rectangle place, Runnable action) {
 	}
 
-	/** A line of the materials of an item. */
+	/** A line of the crafting tree. */
 	private record Row(Materials.Node node, int depth) {
 	}
 
+	/** Draws the inside of a card from its top and returns where it ends. */
+	private interface Body {
+		int draw(int y);
+	}
+
+	// The colors of the desktop planner's Ember theme.
+	private static final int BG = 0xFF101011;
+	private static final int SIDE = 0xFF141416;
+	private static final int CARD = 0xFF19191B;
+	private static final int SURFACE = 0xFF212124;
+	private static final int HOVER = 0xFF2A2A2E;
+	private static final int DEEP = 0xFF131315;
+	private static final int EDGE = 0xFF303034;
+	private static final int TEXT = 0xFFF1F1F3;
+	private static final int NAV = 0xFFCFCFD5;
+	private static final int MUTED = 0xFFA5A5AD;
+	private static final int LORE = 0xFFD3D3D9;
+	private static final int TITLE = 0xFFFAFAFA;
+	private static final int ACCENT = 0xFFFF8B38;
+	private static final int ACCENT_HOVER = 0xFFFF9D57;
+	private static final int ON_ACCENT = 0xFF1A1009;
+	private static final int SELECTED = 0xFF482A19;
+	private static final int DONE = 0xFF79EB95;
+	private static final int COUNT = 0xFFFFB479;
+
+	private static final int SIDEBAR = 248;
+	private static final int TOP = 60;
+	private static final int PAD = 28;
+	private static final int LIMIT = 40;
 	private static final int MISSING_PER_PIN = 8;
-	/** All items, with the names in small letters for the search. */
-	private static List<String[]> catalog;
 
 	private final PlannerApp app;
 	private final PlannerData data;
+	private final Library library;
 	private Page page = Page.LIBRARY;
+	/** The recipe item on the ITEM page, by name. */
 	private String item;
-	private final Deque<String> history = new ArrayDeque<>();
+	/** The library entry on the DETAIL page, by id. */
+	private String entry;
+	private final Deque<Route> back = new ArrayDeque<>();
+	private final Deque<Route> forward = new ArrayDeque<>();
 	private int recipe;
 	private String query = "";
+	private String category = "";
+	private String rarity = "";
+	private int limit = LIMIT;
+	/** The filter whose choices are open, or null. */
+	private String choosing;
+	private Rectangle choicesPlace = new Rectangle();
+	private final Set<String> openFolds = new HashSet<>();
 	/** Ctrl and A: the next letters replace the search. */
 	private boolean allSelected;
-	private List<String> results = List.of();
+	private List<Library.Entry> results = List.of();
 	private double scroll;
 	private int maxScroll;
+	private double choiceScroll;
 	private double mouseX = -1;
 	private double mouseY = -1;
 	private List<Control> controls = new ArrayList<>();
+	private List<Control> popup = new ArrayList<>();
 	private Rectangle window = new Rectangle();
-	private Rectangle titleBar = new Rectangle();
+	private Rectangle topBar = new Rectangle();
+	private Rectangle content = new Rectangle();
 	/** How far the user has moved the planner away from the middle. */
 	private int movedX;
 	private int movedY;
@@ -70,17 +124,22 @@ public final class PlannerScreen extends Screen {
 	private boolean draggingTimer;
 	private int holdX;
 	private int holdY;
+	/** Where the timer was drawn last. */
+	private Rectangle lastTimer = new Rectangle();
 	private String tooltip;
 	private Map<String, Long> owned = Map.of();
 	private long nextCount;
 	/** The key that opened the planner, while it is still down from that. Its letter should not end up in the search. */
 	private int opener = OpenKey.held();
 	private boolean swallow = opener != OpenKey.NONE;
+	private Ui ui;
+	private List<Control> next = new ArrayList<>();
 
 	PlannerScreen(PlannerApp app) {
 		super(Component.literal("SkyBlock Planner"));
 		this.app = app;
 		this.data = PlannerClient.data();
+		this.library = PlannerClient.library();
 		String search = app.takeSearch();
 		if (!search.isEmpty()) setQuery(search);
 		else updateResults();
@@ -117,8 +176,13 @@ public final class PlannerScreen extends Screen {
 		return item;
 	}
 
+	String entry() {
+		return entry;
+	}
+
+	/** The names of the library's results. */
 	List<String> results() {
-		return results;
+		return results.stream().map(Library.Entry::n).toList();
 	}
 
 	/** The middle of a control, in pixels of the window, or null if it is not on the screen. */
@@ -139,53 +203,68 @@ public final class PlannerScreen extends Screen {
 
 	// ---- What is shown ----
 
-	void show(Page next) {
-		page = next;
-		scroll = 0;
-		if (next != Page.ITEM) history.clear();
+	private Route route() {
+		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : null);
 	}
 
-	void openItem(String name) {
-		if (!data.items().containsKey(name)) return;
-		if (page == Page.ITEM && item != null && !item.equals(name)) history.push(item);
-		item = name;
-		recipe = 0;
-		page = Page.ITEM;
+	private void go(Route to) {
+		if (to.equals(route())) return;
+		back.push(route());
+		forward.clear();
+		enter(to);
+	}
+
+	private void enter(Route to) {
+		page = to.page;
+		if (to.page == Page.ITEM) {
+			item = to.key;
+			recipe = 0;
+		} else if (to.page == Page.DETAIL) {
+			entry = to.key;
+		}
 		scroll = 0;
+		choosing = null;
+		openFolds.clear();
+	}
+
+	void show(Page next) {
+		go(new Route(next, null));
+	}
+
+	/** The recipe page of an item of the recipes. */
+	void openItem(String name) {
+		if (data.items().containsKey(name)) go(new Route(Page.ITEM, name));
+	}
+
+	/** The details of an item of the library. */
+	void openEntry(String id) {
+		Library.Entry found = library.get(id);
+		if (found != null) go(new Route(Page.DETAIL, found.id()));
 	}
 
 	private void back() {
-		if (page == Page.ITEM && !history.isEmpty()) {
-			item = history.pop();
-			recipe = 0;
-			scroll = 0;
-		} else if (page != Page.LIBRARY) {
-			show(Page.LIBRARY);
-		}
+		if (back.isEmpty()) return;
+		forward.push(route());
+		enter(back.pop());
+	}
+
+	private void forward() {
+		if (forward.isEmpty()) return;
+		back.push(route());
+		enter(forward.pop());
 	}
 
 	void setQuery(String text) {
 		query = text;
 		allSelected = false;
-		page = Page.LIBRARY;
+		if (page != Page.LIBRARY) show(Page.LIBRARY);
 		scroll = 0;
+		limit = LIMIT;
 		updateResults();
 	}
 
 	private void updateResults() {
-		if (catalog == null) {
-			catalog = data.items().keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER)
-					.map(name -> new String[] {name, name.toLowerCase(Locale.ROOT)}).toList();
-		}
-		String wanted = query.strip().toLowerCase(Locale.ROOT);
-		if (wanted.isEmpty()) {
-			results = catalog.stream().map(entry -> entry[0]).toList();
-			return;
-		}
-		// The best matches first: the same name, then names that start with it, then the rest.
-		results = catalog.stream().filter(entry -> entry[1].contains(wanted))
-				.sorted(Comparator.comparingInt(entry -> entry[1].equals(wanted) ? 0 : entry[1].startsWith(wanted) ? 1 : 2))
-				.map(entry -> entry[0]).toList();
+		results = library.find(query, category, rarity);
 	}
 
 	private Map<String, Long> owned() {
@@ -207,341 +286,1001 @@ public final class PlannerScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {
 		super.extractRenderState(graphics, x, y, delta);
-		Ui ui = new Ui(graphics);
-		List<Control> next = new ArrayList<>();
+		ui = new Ui(graphics);
+		next = new ArrayList<>();
+		popup = new ArrayList<>();
 		tooltip = null;
-		place(ui);
-		ui.box(window.x, window.y, window.width, window.height, ui.px(14), 0xF7141416, Ui.EDGE);
-		drawTitle(ui, next);
-		int side = ui.px(190);
-		drawSidebar(ui, next, side);
+		place();
+		ui.box(window.x, window.y, window.width, window.height, ui.px(12), BG, EDGE);
+		drawSidebar();
+		drawTopBar();
 
-		int pad = ui.px(22);
-		Rectangle content = new Rectangle(window.x + side + pad, titleBar.y + titleBar.height + ui.px(8),
-				window.width - side - 2 * pad, window.y + window.height - titleBar.y - titleBar.height - ui.px(8) - pad);
-		graphics.enableScissor(content.x, content.y, content.x + content.width, content.y + content.height);
-		int top = content.y - (int) scroll;
+		ui.scissor(content.x, content.y, content.width, content.height);
+		int left = content.x + ui.px(PAD);
+		int width = content.width - 2 * ui.px(PAD);
+		int top = content.y + ui.px(PAD) - (int) scroll;
 		int bottom = switch (page) {
-			case LIBRARY -> drawLibrary(ui, next, content, top);
-			case ITEM -> drawItem(ui, next, content, top);
-			case PINNED -> drawPinned(ui, next, content, top);
-			case SETTINGS -> drawSettings(ui, next, content, top);
+			case LIBRARY -> drawLibrary(left, top, width);
+			case DETAIL -> drawDetail(left, top, width);
+			case ITEM -> drawItem(left, top, width);
+			case PINNED -> drawPinned(left, top, width);
+			case SETTINGS -> drawSettings(left, top, width);
 		};
-		graphics.disableScissor();
-		maxScroll = Math.max(0, bottom + (int) scroll - content.y - content.height);
+		ui.endScissor();
+		maxScroll = Math.max(0, bottom + ui.px(PAD) + (int) scroll - content.y - content.height);
 		scroll = Math.clamp(scroll, 0, maxScroll);
 		if (maxScroll > 0) {
-			int track = content.height;
+			int track = content.height - ui.px(8);
 			int thumb = Math.max(ui.px(30), track * content.height / (content.height + maxScroll));
 			int at = (int) ((track - thumb) * scroll / maxScroll);
-			ui.round(window.x + window.width - ui.px(10), content.y + at, ui.px(4), thumb, ui.px(2), 0x60FFFFFF);
+			ui.round(window.x + window.width - ui.px(9), content.y + ui.px(4) + at, ui.px(5), thumb, ui.px(3), 0x50FFFFFF);
 		}
 		// Only what can be seen can be clicked.
 		next.removeIf(control -> control.name.startsWith("~") && !content.intersects(control.place));
-		controls = next;
+		drawChoices();
+		List<Control> all = new ArrayList<>(popup);
+		all.addAll(next);
+		controls = all;
 
 		app.drawOverlays(ui, true, mouseX, mouseY);
 		lastTimer = app.place(ui, Overlays.Kind.TIMER);
-		if (tooltip != null) drawTooltip(ui, tooltip);
+		if (tooltip != null) drawTooltip(tooltip);
 		ui.end();
 	}
 
-	private void place(Ui ui) {
+	private void place() {
 		float size = app.size();
-		int w = Math.round(Math.max(ui.width * 0.68f, ui.px(1000)) * size);
-		int h = Math.round(Math.max(ui.height * 0.76f, ui.px(640)) * size);
-		w = Math.clamp(w, Math.min(ui.px(620), ui.width - 16), ui.width - 16);
-		h = Math.clamp(h, Math.min(ui.px(420), ui.height - 16), ui.height - 16);
+		int w = Math.round(Math.max(ui.width * 0.8f, ui.px(1280)) * size);
+		int h = Math.round(Math.max(ui.height * 0.86f, ui.px(780)) * size);
+		w = Math.clamp(w, Math.min(ui.px(760), ui.width - 16), ui.width - 16);
+		h = Math.clamp(h, Math.min(ui.px(460), ui.height - 16), ui.height - 16);
 		movedX = Math.clamp(movedX, -(ui.width - w) / 2, (ui.width - w) / 2);
 		movedY = Math.clamp(movedY, -(ui.height - h) / 2, (ui.height - h) / 2);
 		window = new Rectangle((ui.width - w) / 2 + movedX, (ui.height - h) / 2 + movedY, w, h);
-		titleBar = new Rectangle(window.x, window.y, window.width, ui.px(52));
+		int side = Math.min(ui.px(SIDEBAR), w / 3);
+		topBar = new Rectangle(window.x + side, window.y, w - side, ui.px(TOP));
+		content = new Rectangle(topBar.x, topBar.y + topBar.height, topBar.width, window.y + h - topBar.y - topBar.height - ui.px(1));
 	}
 
 	private boolean over(Rectangle place) {
-		return place.contains(mouseX, mouseY);
+		return choosing == null && place.contains(mouseX, mouseY);
 	}
 
-	private void drawTitle(Ui ui, List<Control> next) {
-		int middle = titleBar.y + titleBar.height / 2;
-		int x = ui.text("SkyBlock Planner", window.x + ui.px(22), middle, 14, true, Ui.TEXT);
-		ui.text("in the game", x + ui.px(10), middle, 12, false, Ui.MUTED);
-		int size = ui.px(30);
-		Rectangle close = new Rectangle(window.x + window.width - ui.px(14) - size, middle - size / 2, size, size);
-		if (over(close)) ui.round(close.x, close.y, size, size, ui.px(8), 0xFF3A3A40);
-		ui.text("x", close.x + size / 2 - ui.textWidth("x", 14, true) / 2, middle, 14, true, Ui.MUTED);
-		next.add(new Control("close", close, this::onClose));
-		ui.fill(window.x + ui.px(1), titleBar.y + titleBar.height, window.width - ui.px(2), Math.max(1, ui.px(1)), Ui.EDGE);
+	private boolean overContent(Rectangle place) {
+		return over(place) && content.contains(mouseX, mouseY);
 	}
 
-	private void drawSidebar(Ui ui, List<Control> next, int side) {
+	private int line() {
+		return Math.max(1, ui.px(1));
+	}
+
+	// ---- Side menu and top bar ----
+
+	private void drawSidebar() {
+		int side = topBar.x - window.x;
+		int radius = ui.px(12);
+		ui.round(window.x + line(), window.y + line(), side, window.height - 2 * line(), radius, SIDE);
+		ui.fill(window.x + side - radius, window.y + line(), radius, window.height - 2 * line(), SIDE);
+		ui.fill(window.x + side, window.y + line(), line(), window.height - 2 * line(), EDGE);
+
 		int x = window.x + ui.px(12);
-		int y = titleBar.y + titleBar.height + ui.px(14);
-		int w = side - ui.px(20);
-		int h = ui.px(34);
+		int w = side - ui.px(24);
+		int y = window.y + ui.px(18);
+		// The desktop planner's logo, name and author.
+		int logo = ui.px(38);
+		ui.round(x + ui.px(8), y, logo, logo, ui.px(9), SURFACE);
+		ui.icon(library.logo(), x + ui.px(8), y, logo);
+		int textX = x + ui.px(8) + logo + ui.px(11);
+		int end = ui.text("SkyBlock Planner", textX, y + ui.px(11), 16, Weight.BOLD, TEXT);
+		ui.text(".", end, y + ui.px(11), 16, Weight.BOLD, ACCENT);
+		ui.text("by verplent", textX, y + ui.px(29), 12, Weight.REGULAR, MUTED);
+		y += ui.px(56);
+
 		String pins = app.pins().isEmpty() ? "" : " (" + app.pins().size() + ")";
-		Object[][] entries = {
-				{"library", "Item library", (Runnable) () -> show(Page.LIBRARY), page == Page.LIBRARY || page == Page.ITEM},
-				{"pinned", "Pinned" + pins, (Runnable) () -> show(Page.PINNED), page == Page.PINNED},
-				{"timer", "Timer: " + (app.timer().open() ? "on" : "off"), (Runnable) () -> app.timer().toggleOpen(), false},
-				{"overlays", "Overlays", (Runnable) this::editOverlays, false},
-				{"settings", "Settings", (Runnable) () -> show(Page.SETTINGS), page == Page.SETTINGS},
-		};
-		for (Object[] entry : entries) {
-			Rectangle place = new Rectangle(x, y, w, h);
-			boolean selected = (Boolean) entry[3];
-			if (selected || over(place)) ui.round(x, y, w, h, ui.px(8), selected ? 0xFF2A2A2E : 0xFF202024);
-			if (selected) ui.round(x, y + ui.px(8), ui.px(3), h - ui.px(16), ui.px(1), Ui.ACCENT);
-			ui.text((String) entry[1], x + ui.px(14), y + h / 2, 12, selected, selected ? Ui.TEXT : Ui.MUTED);
-			next.add(new Control("nav:" + entry[0], place, (Runnable) entry[2]));
-			y += h + ui.px(4);
-		}
-		ui.fill(window.x + side, titleBar.y + titleBar.height, Math.max(1, ui.px(1)), window.y + window.height - titleBar.y - titleBar.height, Ui.EDGE);
+		y = navEntry("library", "Item library", "Item library", page == Page.LIBRARY || page == Page.DETAIL || page == Page.ITEM, () -> show(Page.LIBRARY), x, y, w);
+		y = navEntry("pinned", "Pinned", "Pinned" + pins, page == Page.PINNED, () -> show(Page.PINNED), x, y, w);
+		y += ui.px(14);
+		ui.text("In the game", x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
+		y += ui.px(26);
+		y = navEntry("timer", "Event calendar", "Timer: " + (app.timer().open() ? "on" : "off"), false, () -> app.timer().toggleOpen(), x, y, w);
+		navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
+	}
+
+	private int navEntry(String name, String icon, String text, boolean selected, Runnable action, int x, int y, int w) {
+		int h = ui.px(36);
+		Rectangle place = new Rectangle(x, y, w, h);
+		if (selected || over(place)) ui.round(x, y, w, h, ui.px(9), selected ? SELECTED : 0xFF1E1E21);
+		ui.icon(library.navIcon(icon), x + ui.px(11), y + (h - ui.px(22)) / 2, ui.px(22));
+		ui.text(ui.cut(text, w - ui.px(54), 14, Weight.MEDIUM), x + ui.px(44), y + h / 2, 14, Weight.MEDIUM, selected ? 0xFFFFFFFF : NAV);
+		next.add(new Control("nav:" + name, place, action));
+		return y + h + ui.px(2);
 	}
 
 	private void editOverlays() {
 		minecraft.gui.setScreen(new OverlayScreen(app, PlannerClient.hud(), true));
 	}
 
-	/** A button with its right or left edge at x. Returns its place. */
-	private Rectangle button(Ui ui, List<Control> next, String name, String text, int x, int middle, boolean main, boolean alignRight, Runnable action) {
-		int w = ui.textWidth(text, 12, true) + ui.px(24);
-		int h = ui.px(30);
+	private void drawTopBar() {
+		ui.fill(topBar.x + line(), topBar.y + line(), topBar.width - 2 * line(), topBar.height - line(), 0xF2141416);
+		ui.fill(topBar.x + line(), topBar.y + topBar.height - line(), topBar.width - 2 * line(), line(), EDGE);
+		int middle = topBar.y + topBar.height / 2;
+		int size = ui.px(36);
+		Rectangle backPlace = squareButton("back", topBar.x + ui.px(24), middle, size, !back.isEmpty(), this::back);
+		arrow(backPlace, true, !back.isEmpty());
+		Rectangle forwardPlace = squareButton("forward", backPlace.x + size + ui.px(8), middle, size, !forward.isEmpty(), this::forward);
+		arrow(forwardPlace, false, !forward.isEmpty());
+
+		int right = topBar.x + topBar.width - ui.px(24);
+		Rectangle close = squareButton("close", right - size, middle, size, true, this::onClose);
+		cross(close);
+		Rectangle settings = squareButton("nav:settings", close.x - ui.px(8) - size, middle, size, true, () -> show(Page.SETTINGS));
+		sliders(settings, page == Page.SETTINGS);
+
+		int free = settings.x - forwardPlace.x - forwardPlace.width - ui.px(32);
+		int w = Math.min(ui.px(560), free);
+		int h = ui.px(40);
+		int x = Math.max(forwardPlace.x + forwardPlace.width + ui.px(16), topBar.x + (topBar.width - w) / 2);
+		Rectangle box = new Rectangle(x, middle - h / 2, w, h);
+		ui.box(box.x, box.y, box.width, box.height, ui.px(10), SURFACE, page == Page.LIBRARY ? 0xFF5A3A24 : EDGE);
+		magnifier(box.x + ui.px(20), middle);
+		input(query.isEmpty() ? "Search items, recipes and IDs…" : query, box.x + ui.px(42), middle, box.width - ui.px(56), 14, query.isEmpty());
+		next.add(new Control("search", box, () -> {
+			allSelected = false;
+			if (page != Page.LIBRARY) show(Page.LIBRARY);
+		}));
+	}
+
+	/** The text of a search box, with its caret. */
+	private void input(String text, int x, int middle, int space, int size, boolean placeholder) {
+		boolean blink = System.currentTimeMillis() / 530 % 2 == 0;
+		if (placeholder) {
+			ui.text(ui.cut(text, space, size, Weight.REGULAR), x, middle, size, Weight.REGULAR, MUTED);
+			if (blink) ui.fill(x, middle - ui.px(9), line(), ui.px(18), TEXT);
+			return;
+		}
+		String shown = ui.cut(text, space, size, Weight.REGULAR);
+		int end = x + ui.textWidth(shown, size, Weight.REGULAR);
+		if (allSelected) ui.fill(x - ui.px(2), middle - ui.px(11), end - x + ui.px(4), ui.px(22), 0xFF6A4220);
+		ui.text(shown, x, middle, size, Weight.REGULAR, TEXT);
+		if (!allSelected && blink) ui.fill(end + ui.px(1), middle - ui.px(9), line(), ui.px(18), TEXT);
+	}
+
+	private Rectangle squareButton(String name, int x, int middle, int size, boolean enabled, Runnable action) {
+		Rectangle place = new Rectangle(x, middle - size / 2, size, size);
+		boolean hover = enabled && over(place);
+		ui.box(place.x, place.y, size, size, ui.px(9), hover ? HOVER : SURFACE, EDGE);
+		next.add(new Control(name, place, enabled ? action : () -> {
+		}));
+		return place;
+	}
+
+	/** ← or →, drawn with lines like the desktop's icons. */
+	private void arrow(Rectangle place, boolean left, boolean enabled) {
+		int color = enabled ? TEXT : 0xFF5A5A60;
+		int cx = (int) place.getCenterX();
+		int cy = (int) place.getCenterY();
+		int half = ui.px(7);
+		int thick = Math.max(2, ui.px(2));
+		ui.fill(cx - half, cy - thick / 2, 2 * half, thick, color);
+		for (int i = 0; i <= ui.px(6); i++) {
+			int tipX = left ? cx - half + i : cx + half - i - thick;
+			ui.fill(tipX, cy - i - thick / 2, thick, thick, color);
+			ui.fill(tipX, cy + i - thick / 2, thick, thick, color);
+		}
+	}
+
+	private void cross(Rectangle place) {
+		int cx = (int) place.getCenterX();
+		int cy = (int) place.getCenterY();
+		int thick = Math.max(2, ui.px(2));
+		for (int i = -ui.px(6); i <= ui.px(6); i++) {
+			ui.fill(cx + i - thick / 2, cy + i - thick / 2, thick, thick, TEXT);
+			ui.fill(cx + i - thick / 2, cy - i - thick / 2, thick, thick, TEXT);
+		}
+	}
+
+	/** The desktop's settings icon: three sliders. */
+	private void sliders(Rectangle place, boolean active) {
+		int color = active ? ACCENT : TEXT;
+		int cx = (int) place.getCenterX();
+		int cy = (int) place.getCenterY();
+		int half = ui.px(8);
+		int thick = Math.max(1, ui.px(2));
+		int[] knobs = {ui.px(3), -ui.px(3), ui.px(1)};
+		for (int i = 0; i < 3; i++) {
+			int y = cy + (i - 1) * ui.px(6);
+			ui.fill(cx - half, y - thick / 2, 2 * half, thick, color);
+			int knob = ui.px(6);
+			ui.round(cx + knobs[i] - knob / 2, y - knob / 2, knob, knob, knob / 2, color);
+			ui.round(cx + knobs[i] - knob / 2 + thick, y - knob / 2 + thick, knob - 2 * thick, knob - 2 * thick, knob / 2, SURFACE);
+		}
+	}
+
+	private void magnifier(int cx, int cy) {
+		int r = ui.px(6);
+		int thick = Math.max(1, ui.px(2));
+		ui.round(cx - r, cy - r - ui.px(1), 2 * r, 2 * r, r, MUTED);
+		ui.round(cx - r + thick, cy - r - ui.px(1) + thick, 2 * r - 2 * thick, 2 * r - 2 * thick, r - thick, SURFACE);
+		for (int i = 0; i < ui.px(5); i++) ui.fill(cx + r - ui.px(2) + i, cy + r - ui.px(3) + i, thick, thick, MUTED);
+	}
+
+	// ---- Pieces of pages ----
+
+	/** The top of a page: a picture, a small line above the title, and the title. Returns where the title ends. */
+	private int header(int x, int y, int icon, String above, String title, int color) {
+		int box = ui.px(50);
+		int textX = x;
+		if (icon >= 0) {
+			ui.box(x, y, box, box, ui.px(10), SURFACE, EDGE);
+			ui.icon(icon, x + ui.px(9), y + ui.px(9), ui.px(32));
+			textX = x + box + ui.px(14);
+		}
+		ui.text(above, textX, y + ui.px(8), 11, Weight.MEDIUM, NAV);
+		return ui.text(title, textX, y + ui.px(30), 28, Weight.BOLD, color);
+	}
+
+	/** A card of the desktop planner. The inside is measured first, so that the background can go behind it. */
+	private int card(int x, int y, int w, Body body) {
+		int pad = ui.px(20);
+		List<Control> real = next;
+		ui.dry = true;
+		next = new ArrayList<>();
+		int bottom = body.draw(y + pad);
+		ui.dry = false;
+		next = real;
+		ui.box(x, y, w, bottom - y + pad, ui.px(12), CARD, EDGE);
+		return body.draw(y + pad) + pad;
+	}
+
+	private void cardTitle(String text, int x, int y) {
+		ui.text(text, x, y + ui.px(11), 16, Weight.BOLD, TEXT);
+	}
+
+	/** A button of the desktop planner. Returns its place. */
+	private Rectangle button(String name, String text, int x, int middle, boolean main, boolean alignRight, Runnable action) {
+		int w = ui.textWidth(text, 14, Weight.MEDIUM) + ui.px(28);
+		int h = ui.px(40);
 		Rectangle place = new Rectangle(alignRight ? x - w : x, middle - h / 2, w, h);
-		boolean hover = over(place);
-		int color = main ? (hover ? 0xFFFF9D57 : Ui.ACCENT) : (hover ? 0xFF3A3A40 : 0xFF2A2A2E);
-		ui.round(place.x, place.y, w, h, ui.px(8), color);
-		ui.text(text, place.x + ui.px(12), middle, 12, true, main ? 0xFF1A1A1A : Ui.TEXT);
+		boolean hover = overContent(place);
+		if (main) ui.round(place.x, place.y, w, h, ui.px(9), hover ? ACCENT_HOVER : ACCENT);
+		else ui.box(place.x, place.y, w, h, ui.px(9), hover ? HOVER : SURFACE, EDGE);
+		ui.text(text, place.x + ui.px(14), middle, 14, Weight.MEDIUM, main ? ON_ACCENT : TEXT);
 		next.add(new Control(name, place, action));
 		return place;
 	}
 
-	private static String number(long value) {
-		return String.format(Locale.ROOT, "%,d", value);
+	/** The rarity in a small frame, like the recipe pages of the desktop planner. */
+	private int pill(String text, int x, int middle, int color) {
+		int w = ui.textWidth(text, 10, Weight.BOLD) + ui.px(14);
+		int h = ui.px(20);
+		ui.box(x, middle - h / 2, w, h, ui.px(6), 0xFF1A1A1C, color & 0x00FFFFFF | 0x66000000);
+		ui.text(text, x + ui.px(7), middle, 10, Weight.BOLD, color);
+		return x + w;
 	}
 
-	private int tierColor(String name) {
-		PlannerData.Item found = data.items().get(name);
-		return Ui.tier(found == null ? "COMMON" : found.tier());
+	/** A small grey label like Forge or Crafting. */
+	private int chip(String text, int x, int middle, boolean accent) {
+		int w = ui.textWidth(text, 12, Weight.REGULAR) + ui.px(20);
+		int h = ui.px(26);
+		ui.box(x, middle - h / 2, w, h, ui.px(13), accent ? 0xFF2A1C12 : SURFACE, accent ? 0xFF6A4220 : EDGE);
+		ui.text(text, x + ui.px(10), middle, 12, Weight.REGULAR, accent ? COUNT : LORE);
+		return x + w;
 	}
 
-	private static String tierName(String tier) {
-		String lower = tier.replace('_', ' ').toLowerCase(Locale.ROOT);
-		return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+	private String tierOf(String recipeItem) {
+		Library.Entry found = library.named(recipeItem);
+		if (found != null && found.tier() != null) return found.tier();
+		PlannerData.Item known = data.items().get(recipeItem);
+		return known == null ? "COMMON" : known.tier();
+	}
+
+	private int nameColor(String recipeItem) {
+		return Ui.libraryTier(tierOf(recipeItem));
+	}
+
+	private static String number(double value) {
+		return Library.number(value);
+	}
+
+	/** A tile of the library: icon, name and rarity. Returns its height. */
+	private int tile(Library.Entry found, String text, int x, int y, int w, int h, Runnable action) {
+		Rectangle place = new Rectangle(x, y, w, h);
+		ui.box(x, y, w, h, ui.px(10), overContent(place) ? HOVER : SURFACE, EDGE);
+		ui.icon(found.icon(), x + ui.px(13), y + (h - ui.px(32)) / 2, ui.px(32));
+		String tag = found.tag();
+		int tagWidth = tag.isEmpty() ? 0 : ui.textWidth(tag, 10, Weight.BOLD) + ui.px(10);
+		int space = w - ui.px(57) - ui.px(12) - tagWidth;
+		List<String> lines = ui.wrap(text, space, 14, Weight.MEDIUM);
+		if (lines.size() > 3) lines = List.of(lines.get(0), lines.get(1), ui.cut(lines.get(2) + " " + lines.get(3), space, 14, Weight.MEDIUM));
+		int lineHeight = ui.px(19);
+		int top = y + h / 2 - (lines.size() - 1) * lineHeight / 2;
+		for (int i = 0; i < lines.size(); i++) ui.text(lines.get(i), x + ui.px(57), top + i * lineHeight, 14, Weight.MEDIUM, 0xFFF5F5F6);
+		if (!tag.isEmpty()) ui.text(tag, x + w - ui.px(12) - tagWidth + ui.px(10), y + h / 2, 10, Weight.BOLD, Ui.libraryTier(found.tier()));
+		next.add(new Control("~tile:" + found.id(), place, action));
+		return h;
+	}
+
+	/** How high a tile has to be for the name. */
+	private int tileHeight(Library.Entry found, String text, int w) {
+		String tag = found.tag();
+		int tagWidth = tag.isEmpty() ? 0 : ui.textWidth(tag, 10, Weight.BOLD) + ui.px(10);
+		int lines = Math.min(3, ui.wrap(text, w - ui.px(57) - ui.px(12) - tagWidth, 14, Weight.MEDIUM).size());
+		return Math.max(ui.px(57), ui.px(18) + lines * ui.px(19));
+	}
+
+	/** Tiles in columns of at least 210 pixels, like the desktop's grid. Returns where they end. */
+	private int grid(List<Library.Entry> entries, List<String> texts, int x, int y, int w) {
+		int gap = ui.px(8);
+		int columns = Math.max(1, (w + gap) / (ui.px(210) + gap));
+		int tileWidth = (w - (columns - 1) * gap) / columns;
+		for (int i = 0; i < entries.size(); i += columns) {
+			int h = 0;
+			for (int j = i; j < Math.min(entries.size(), i + columns); j++) h = Math.max(h, tileHeight(entries.get(j), texts.get(j), tileWidth));
+			// Rows far out of sight are only counted.
+			if (y + h >= content.y - ui.px(200) && y <= content.y + content.height + ui.px(200)) {
+				for (int j = i; j < Math.min(entries.size(), i + columns); j++) {
+					Library.Entry found = entries.get(j);
+					tile(found, texts.get(j), x + (j - i) * (tileWidth + gap), y, tileWidth, h, () -> openEntry(found.id()));
+				}
+			}
+			y += h + gap;
+		}
+		return y - gap;
+	}
+
+	private int grid(List<Library.Entry> entries, int x, int y, int w) {
+		return grid(entries, entries.stream().map(Library.Entry::n).toList(), x, y, w);
+	}
+
+	private int entryGrid(List<String> ids, int x, int y, int w) {
+		List<Library.Entry> entries = new ArrayList<>();
+		for (String id : ids) {
+			Library.Entry found = library.get(id);
+			if (found != null) entries.add(found);
+		}
+		return grid(entries, x, y, w);
 	}
 
 	// ---- Item library ----
 
-	private int drawLibrary(Ui ui, List<Control> next, Rectangle content, int y) {
-		int h = ui.px(38);
-		Rectangle box = new Rectangle(content.x, y, content.width, h);
-		ui.box(box.x, box.y, box.width, box.height, ui.px(10), 0xFF1E1E21, Ui.ACCENT);
-		int textX = box.x + ui.px(14);
-		int middle = box.y + h / 2;
-		if (query.isEmpty()) {
-			ui.text("Search items, like Hyperion or Titanium", textX, middle, 12, false, Ui.MUTED);
-			if (System.currentTimeMillis() / 530 % 2 == 0) ui.fill(textX, middle - ui.px(8), Math.max(1, ui.px(1)), ui.px(16), Ui.TEXT);
-		} else {
-			String shown = ui.cut(query, box.width - ui.px(28), 12, false);
-			int end = textX + ui.textWidth(shown, 12, false);
-			if (allSelected) ui.fill(textX - ui.px(2), middle - ui.px(10), end - textX + ui.px(4), ui.px(20), 0xFF6A4220);
-			ui.text(shown, textX, middle, 12, false, Ui.TEXT);
-			if (!allSelected && System.currentTimeMillis() / 530 % 2 == 0) ui.fill(end + ui.px(1), middle - ui.px(8), Math.max(1, ui.px(1)), ui.px(16), Ui.TEXT);
-		}
-		next.add(new Control("search", box, () -> allSelected = false));
-		y += h + ui.px(14);
-		String count = results.size() == 1 ? "1 item" : number(results.size()) + " items";
-		ui.text(query.isEmpty() ? count : count + " for \"" + query.strip() + "\"", content.x, y + ui.px(6), 12, false, Ui.MUTED);
-		y += ui.px(22);
-		if (results.isEmpty()) {
-			ui.text("Nothing has that name.", content.x, y + ui.px(16), 12, false, Ui.MUTED);
-			return y + ui.px(32);
-		}
-		int row = ui.px(32);
-		int first = Math.max(0, (content.y - y) / row);
-		int last = Math.min(results.size(), first + content.height / row + 2);
-		for (int i = first; i < last; i++) {
-			String name = results.get(i);
-			int at = y + i * row;
-			Rectangle place = new Rectangle(content.x, at, content.width, row - ui.px(2));
-			if (over(place) && content.contains(mouseX, mouseY)) ui.round(place.x, place.y, place.width, place.height, ui.px(7), 0xFF222226);
-			ui.icon(data, name, place.x + ui.px(8), at + (row - ui.px(24)) / 2 - ui.px(1), ui.px(24));
-			ui.text(ui.cut(name, place.width - ui.px(150), 12, true), place.x + ui.px(42), at + row / 2 - ui.px(1), 12, true, tierColor(name));
-			PlannerData.Recipe made = data.recipe(name);
-			String kind = made == null ? "" : made.forge() ? "Forge" : "Crafting";
-			if (!kind.isEmpty()) ui.text(kind, place.x + place.width - ui.px(12) - ui.textWidth(kind, 12, false), at + row / 2 - ui.px(1), 12, false, Ui.MUTED);
-			if (app.pinned(name)) ui.text("Pinned", place.x + place.width - ui.px(90) - ui.textWidth("Pinned", 12, false), at + row / 2 - ui.px(1), 12, false, Ui.ACCENT);
-			next.add(new Control("~row:" + name, place, () -> openItem(name)));
-		}
-		return y + results.size() * row;
+	private int drawLibrary(int x, int y, int w) {
+		header(x, y, library.navIcon("Item library"), "Library", "Item library", TITLE);
+		y += ui.px(50) + ui.px(24);
+		return card(x, y, w, top -> {
+			int left = x + ui.px(20);
+			int inner = w - ui.px(40);
+			int h = ui.px(44);
+			Rectangle box = new Rectangle(left, top, inner, h);
+			ui.box(box.x, box.y, box.width, h, ui.px(9), SURFACE, EDGE);
+			input(query.isEmpty() ? "Find an item or paste its ID" : query, left + ui.px(14), top + h / 2, inner - ui.px(28), 16, query.isEmpty());
+			next.add(new Control("~library-search", box, () -> allSelected = false));
+			int at = top + h + ui.px(18);
+			int half = (inner - ui.px(16)) / 2;
+			filter("category", "Type", category, left, at, half);
+			filter("rarity", "Rarity", rarity, left + half + ui.px(16), at, half);
+			at += ui.px(62);
+			ui.text(number(results.size()) + " results · names and internal IDs", left, at + ui.px(6), 12, Weight.REGULAR, MUTED);
+			at += ui.px(22);
+			if (results.isEmpty()) return at;
+			List<Library.Entry> shown = results.subList(0, Math.min(limit, results.size()));
+			at = grid(shown, left, at, inner);
+			if (limit < results.size()) {
+				at += ui.px(14);
+				button("~more", "Show 40 more", left, at + ui.px(20), false, false, () -> limit += LIMIT);
+				at += ui.px(40);
+			}
+			return at;
+		});
 	}
 
-	// ---- One item ----
-
-	private int drawItem(Ui ui, List<Control> next, Rectangle content, int y) {
-		PlannerData.Item found = data.items().get(item);
-		button(ui, next, "~back", history.isEmpty() ? "< Library" : "< " + history.peek(), content.x, y + ui.px(15), false, false, this::back);
-		y += ui.px(46);
-		int icon = ui.px(48);
-		ui.icon(data, item, content.x, y, icon);
-		ui.text(ui.cut(item, content.width - icon - ui.px(140), 14, true), content.x + icon + ui.px(16), y + ui.px(14), 14, true, tierColor(item));
-		List<PlannerData.Recipe> recipes = found.recipes();
-		PlannerData.Recipe main = data.recipe(item);
-		String kind = main == null ? "Not made from other items" : main.forge() ? "Made in the Forge" : "Crafted";
-		ui.text(tierName(found.tier()) + "  ·  " + kind, content.x + icon + ui.px(16), y + ui.px(36), 12, false, Ui.MUTED);
-		boolean pinned = app.pinned(item);
-		String name = item;
-		button(ui, next, "~pin", pinned ? "Unpin" : "Pin", content.x + content.width, y + ui.px(24), !pinned, true, () -> app.pin(name, !pinned));
-		y += icon + ui.px(22);
-
-		int gap = ui.px(18);
-		int leftWidth = Math.min(ui.px(330), content.width / 2);
-		int left = drawRecipe(ui, next, recipes, content.x, y, leftWidth);
-		int right = drawMaterials(ui, next, main, content.x + leftWidth + gap, y, content.width - leftWidth - gap);
-		return Math.max(left, right);
+	/** One of the library's filters: a label and a box that opens its choices. */
+	private void filter(String name, String label, String value, int x, int y, int w) {
+		ui.text(label, x, y + ui.px(7), 13, Weight.REGULAR, MUTED);
+		Rectangle box = new Rectangle(x, y + ui.px(18), w, ui.px(36));
+		boolean open = name.equals(choosing);
+		ui.box(box.x, box.y, w, box.height, ui.px(9), overContent(box) ? HOVER : SURFACE, open ? ACCENT : EDGE);
+		ui.text(value.isEmpty() ? "All" : value.replace('_', ' '), box.x + ui.px(10), (int) box.getCenterY(), 14, Weight.REGULAR, TEXT);
+		ui.text("▾", box.x + w - ui.px(22), (int) box.getCenterY(), 14, Weight.REGULAR, MUTED);
+		next.add(new Control("~filter:" + name, box, () -> {
+			choosing = open ? null : name;
+			choiceScroll = 0;
+		}));
+		if (open && !ui.dry) choicesPlace = box;
 	}
 
-	private int drawRecipe(Ui ui, List<Control> next, List<PlannerData.Recipe> recipes, int x, int y, int w) {
-		int pad = ui.px(16);
-		int top = y;
-		y += pad;
-		if (recipes.isEmpty()) {
-			ui.text("Recipe", x + pad, y + ui.px(8), 14, true, Ui.TEXT);
-			ui.text("There is no recipe for it.", x + pad, y + ui.px(36), 12, false, Ui.MUTED);
-			int h = ui.px(76);
-			drawCardBehind(ui, x, top, w, h);
-			return top + h;
-		}
-		recipe = Math.floorMod(recipe, recipes.size());
-		PlannerData.Recipe shown = recipes.get(recipe);
-		int middle = y + ui.px(8);
-		ui.text(shown.forge() ? "Forge recipe" : "Crafting recipe", x + pad, middle, 14, true, Ui.TEXT);
-		if (recipes.size() > 1) {
-			String of = (recipe + 1) + " of " + recipes.size();
-			Rectangle nextButton = button(ui, next, "~recipe-next", ">", x + w - pad, middle, false, true, () -> recipe++);
-			int textX = nextButton.x - ui.px(8) - ui.textWidth(of, 12, false);
-			ui.text(of, textX, middle, 12, false, Ui.MUTED);
-			button(ui, next, "~recipe-prev", "<", textX - ui.px(8), middle, false, true, () -> recipe--);
-		}
-		y += ui.px(30);
-		int slot = ui.px(46);
-		int slotGap = ui.px(4);
-		if (shown.forge()) {
-			int i = 0;
-			for (var entry : shown.ingredients().entrySet()) {
-				Rectangle place = new Rectangle(x + pad, y, w - 2 * pad, ui.px(34));
-				slot(ui, next, "~slot:" + i++, entry.getKey(), entry.getValue(), place.x, place.y, ui.px(34));
-				ui.text(ui.cut(entry.getKey(), place.width - ui.px(48), 12, true), place.x + ui.px(44), place.y + ui.px(17), 12, true, tierColor(entry.getKey()));
-				y += ui.px(40);
+	/** The open list of a filter, over everything else. */
+	private void drawChoices() {
+		if (choosing == null) return;
+		List<String> values = new ArrayList<>();
+		values.add("");
+		values.addAll(choosing.equals("rarity") ? library.tiers() : library.categories());
+		int row = ui.px(30);
+		int room = content.y + content.height - choicesPlace.y - choicesPlace.height - ui.px(8);
+		int h = Math.min(values.size() * row + ui.px(8), Math.max(row * 4, room));
+		Rectangle box = new Rectangle(choicesPlace.x, choicesPlace.y + choicesPlace.height + ui.px(4), choicesPlace.width, h);
+		ui.box(box.x, box.y, box.width, box.height, ui.px(9), 0xFF1C1C1F, EDGE);
+		int max = Math.max(0, values.size() * row + ui.px(8) - h);
+		choiceScroll = Math.clamp(choiceScroll, 0, max);
+		ui.scissor(box.x, box.y + line(), box.width, box.height - 2 * line());
+		String current = choosing.equals("rarity") ? rarity : category;
+		for (int i = 0; i < values.size(); i++) {
+			int y = box.y + ui.px(4) + i * row - (int) choiceScroll;
+			if (y + row < box.y || y > box.y + box.height) continue;
+			Rectangle place = new Rectangle(box.x + ui.px(4), y, box.width - ui.px(8), row);
+			String value = values.get(i);
+			boolean hover = place.contains(mouseX, mouseY) && box.contains(mouseX, mouseY);
+			if (hover || value.equals(current)) ui.round(place.x, place.y, place.width, row, ui.px(6), value.equals(current) ? SELECTED : HOVER);
+			ui.text(value.isEmpty() ? "All" : value.replace('_', ' '), place.x + ui.px(8), y + row / 2, 14, Weight.REGULAR, TEXT);
+			if (box.contains(place.getCenterX(), place.getCenterY())) {
+				String filter = choosing;
+				popup.add(new Control("choice:" + value, place, () -> {
+					if (filter.equals("rarity")) rarity = value;
+					else category = value;
+					choosing = null;
+					limit = LIMIT;
+					updateResults();
+				}));
 			}
-			ui.text("Takes " + duration(shown.seconds()), x + pad, y + ui.px(10), 12, false, Ui.MUTED);
-			y += ui.px(26);
-		} else {
-			for (int i = 0; i < 9; i++) {
-				int sx = x + pad + i % 3 * (slot + slotGap);
-				int sy = y + i / 3 * (slot + slotGap);
-				String ingredient = i < shown.slots().size() ? shown.slots().get(i) : null;
-				int count = i < shown.counts().size() ? shown.counts().get(i) : 0;
-				slot(ui, next, "~slot:" + i, ingredient, count, sx, sy, slot);
+		}
+		ui.endScissor();
+		popup.add(new Control("choices", box, () -> {
+		}));
+	}
+
+	// ---- The details of a library item ----
+
+	private int drawDetail(int x, int y, int w) {
+		Library.Entry found = library.get(entry);
+		if (found == null) return y;
+		int end = header(x, y, found.icon(), "Item library", found.n(), TITLE);
+		int middle = y + ui.px(30);
+		int after = end + ui.px(16);
+		if (!found.tag().isEmpty()) after = ui.text(found.tag(), after, middle, 10, Weight.BOLD, Ui.libraryTier(found.tier())) + ui.px(16);
+		boolean saved = app.isSaved(found.id());
+		button("~save", saved ? "◆  Saved" : "◇  Save item", after, middle, false, false, () -> app.setSaved(found.id(), !saved));
+		y += ui.px(50) + ui.px(24);
+
+		int gap = ui.px(16);
+		int left = Math.min(ui.px(360), w / 2);
+		int detailsEnd = card(x, y, left, top -> drawDetails(found, x + ui.px(20), top, left - ui.px(40)));
+		int mainX = x + left + gap;
+		int mainW = w - left - gap;
+		int inner = mainW - ui.px(40);
+		int at = y;
+		List<Library.Entry> rarities = library.rarities(found.id());
+		if (rarities.size() > 1) {
+			at = card(mainX, at, mainW, top -> {
+				cardTitle("Rarities", mainX + ui.px(20), top);
+				return grid(rarities, mainX + ui.px(20), top + ui.px(36), inner);
+			}) + gap;
+		}
+		if (!found.offers().isEmpty()) {
+			at = card(mainX, at, mainW, top -> {
+				cardTitle("Shop inventory", mainX + ui.px(20), top);
+				ui.text("Select an item for prices and ingredients.", mainX + ui.px(20), top + ui.px(36), 12, Weight.REGULAR, MUTED);
+				return entryGrid(new ArrayList<>(new LinkedHashSet<>(found.offers())), mainX + ui.px(20), top + ui.px(54), inner);
+			}) + gap;
+		}
+		if (!found.loot().isEmpty()) {
+			at = card(mainX, at, mainW, top -> {
+				cardTitle("Recorded drops", mainX + ui.px(20), top);
+				int row = top + ui.px(36);
+				int tileWidth = Math.min(ui.px(320), inner);
+				for (JsonElement drop : found.loot()) {
+					JsonArray pair = drop.getAsJsonArray();
+					String chance = text(pair, 1);
+					int bottom = smallItem(text(pair, 0), 0, mainX + ui.px(20), row, tileWidth);
+					if (!chance.isEmpty()) ui.text(chance, mainX + ui.px(20) + tileWidth + ui.px(12), row + ui.px(29), 12, Weight.REGULAR, MUTED);
+					row = bottom;
+				}
+				return row - ui.px(6);
+			}) + gap;
+		}
+		boolean person = "MOB".equals(found.cat()) || "NPC".equals(found.cat());
+		if (!person || !found.routes().isEmpty()) {
+			at = card(mainX, at, mainW, top -> drawRoutes(found, mainX + ui.px(20), top, inner)) + gap;
+		}
+		if (!found.use().isEmpty()) {
+			List<String> uses = new ArrayList<>(found.use());
+			uses.sort(Comparator.comparingInt(library::placeOf));
+			at = card(mainX, at, mainW, top -> {
+				cardTitle("Used in", mainX + ui.px(20), top);
+				return entryGrid(uses, mainX + ui.px(20), top + ui.px(36), inner);
+			}) + gap;
+		}
+		return Math.max(detailsEnd, at - gap);
+	}
+
+	private int drawDetails(Library.Entry found, int x, int y, int w) {
+		cardTitle("Details", x, y);
+		y += ui.px(34);
+		ui.text("ID · " + found.id(), x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+		y += ui.px(18);
+		if (found.id().endsWith("_NPC") && found.offers().isEmpty() && found.l().isEmpty()) {
+			ui.text("No shop offers are listed for this NPC.", x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+			y += ui.px(18);
+		}
+		if (found.cat() != null) {
+			ui.text(Library.label(found.cat()), x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+			y += ui.px(18);
+		}
+		if (!found.l().isEmpty()) {
+			y += ui.px(8);
+			int height = ui.px(22);
+			for (String text : found.l()) {
+				for (String part : ui.wrap(text, w, 13, Weight.REGULAR)) {
+					ui.text(part, x, y + height / 2, 13, Weight.REGULAR, LORE);
+					y += height;
+				}
 			}
-			int arrowX = x + pad + 3 * (slot + slotGap) + ui.px(8);
-			int arrowY = y + (3 * slot + 2 * slotGap) / 2;
-			ui.text("->", arrowX, arrowY, 14, true, Ui.MUTED);
-			slot(ui, next, "~slot:result", item, shown.count(), arrowX + ui.px(30), arrowY - slot / 2, slot);
-			y += 3 * slot + 2 * slotGap + ui.px(10);
 		}
-		if (shown.requires() != null && !shown.requires().isEmpty()) {
-			ui.text(ui.cut("Needs " + shown.requires(), w - 2 * pad, 12, false), x + pad, y + ui.px(10), 12, false, Ui.MUTED);
-			y += ui.px(24);
+		if (found.hint() != null) {
+			y += ui.px(4);
+			for (String part : ui.wrap(found.hint(), w, 12, Weight.REGULAR)) {
+				ui.text(part, x, y + ui.px(8), 12, Weight.REGULAR, MUTED);
+				y += ui.px(17);
+			}
 		}
-		y += pad - ui.px(6);
-		drawCardBehind(ui, x, top, w, y - top);
+		if (data.items().containsKey(found.n())) {
+			y += ui.px(14);
+			button("~planner", "Planner details  →  " + ui.cut(found.n(), w - ui.px(190), 14, Weight.MEDIUM), x, y + ui.px(20), false, false,
+					() -> openItem(found.n()));
+			y += ui.px(42);
+		}
+		for (JsonArray fold : found.folds()) {
+			y += ui.px(8);
+			y = fold(found.id() + "/" + fold.get(0).getAsString(), fold.get(0).getAsString(), fold.get(1), x, y, w);
+		}
 		return y;
 	}
 
-	/** Cards are drawn after what is in them, so their height is known: the card goes behind as an outline. */
-	private static void drawCardBehind(Ui ui, int x, int y, int w, int h) {
-		ui.outline(new Rectangle(x, y, w, h), Ui.EDGE);
+	/** A section of the details that opens with a click: a table for objects, else the text of the value. */
+	private int fold(String key, String title, JsonElement value, int x, int y, int w) {
+		boolean open = openFolds.contains(key);
+		int h = ui.px(48);
+		Rectangle head = new Rectangle(x, y, w, h);
+		if (!open) {
+			ui.box(x, y, w, h, ui.px(10), overContent(head) ? HOVER : SURFACE, EDGE);
+			ui.text(title, x + ui.px(12), y + h / 2, 14, Weight.MEDIUM, TEXT);
+			ui.text("▾", x + w - ui.px(24), y + h / 2, 14, Weight.REGULAR, MUTED);
+			next.add(new Control("~fold:" + title, head, () -> openFolds.add(key)));
+			return y + h;
+		}
+		int pad = ui.px(12);
+		int half = (w - 2 * pad) / 2;
+		List<List<List<String>>> rows = new ArrayList<>();
+		List<String> paragraph = null;
+		int bodyHeight = pad;
+		if (value.isJsonObject()) {
+			Map<String, String> table = new LinkedHashMap<>();
+			table.put("Property", "Value");
+			table.putAll(Library.rows(value));
+			for (var row : table.entrySet()) {
+				List<List<String>> cells = List.of(ui.wrap(row.getKey(), half - ui.px(8), 13, Weight.REGULAR), ui.wrap(row.getValue(), half - ui.px(8), 13, Weight.REGULAR));
+				rows.add(cells);
+				bodyHeight += Math.max(cells.get(0).size(), cells.get(1).size()) * ui.px(19) + ui.px(10);
+			}
+		} else {
+			paragraph = ui.wrap(Library.pretty(value), w - 2 * pad, 13, Weight.REGULAR);
+			bodyHeight += paragraph.size() * ui.px(20);
+		}
+		ui.box(x, y, w, h + bodyHeight, ui.px(10), SURFACE, EDGE);
+		ui.text(title, x + ui.px(12), y + h / 2, 14, Weight.MEDIUM, TEXT);
+		ui.text("▴", x + w - ui.px(24), y + h / 2, 14, Weight.REGULAR, MUTED);
+		next.add(new Control("~fold:" + title, head, () -> openFolds.remove(key)));
+		int at = y + h;
+		if (paragraph != null) {
+			for (String part : paragraph) {
+				ui.text(part, x + pad, at + ui.px(10), 13, Weight.REGULAR, LORE);
+				at += ui.px(20);
+			}
+		} else {
+			for (int i = 0; i < rows.size(); i++) {
+				List<List<String>> cells = rows.get(i);
+				ui.fill(x + pad, at, w - 2 * pad, line(), EDGE);
+				for (int c = 0; c < 2; c++) {
+					for (int l = 0; l < cells.get(c).size(); l++) {
+						ui.text(cells.get(c).get(l), x + pad + c * half, at + ui.px(14) + l * ui.px(19), 13, i == 0 ? Weight.MEDIUM : Weight.REGULAR, i == 0 ? MUTED : LORE);
+					}
+				}
+				at += Math.max(cells.get(0).size(), cells.get(1).size()) * ui.px(19) + ui.px(10);
+			}
+		}
+		return y + h + bodyHeight;
 	}
 
-	private void slot(Ui ui, List<Control> next, String name, String ingredient, long count, int x, int y, int size) {
-		Rectangle place = new Rectangle(x, y, size, size);
-		boolean hover = ingredient != null && over(place);
-		ui.round(x, y, size, size, ui.px(7), hover ? 0xFF303036 : 0xFF222226);
+	private int drawRoutes(Library.Entry found, int x, int y, int w) {
+		cardTitle("How to obtain", x, y);
+		y += ui.px(36);
+		if (found.rift() != null) {
+			for (String part : ui.wrap(found.rift(), w, 14, Weight.REGULAR)) {
+				ui.text(part, x, y + ui.px(10), 14, Weight.REGULAR, LORE);
+				y += ui.px(21);
+			}
+			y += ui.px(8);
+		} else if (found.routes().isEmpty()) {
+			for (String part : ui.wrap("No structured recipe, shop or drop is recorded for this ID. Check the item notes above.", w, 12, Weight.REGULAR)) {
+				ui.text(part, x, y + ui.px(8), 12, Weight.REGULAR, MUTED);
+				y += ui.px(17);
+			}
+		}
+		for (JsonElement element : found.routes()) y = route(element.getAsJsonArray(), x, y, w) + ui.px(12);
+		return y - ui.px(12);
+	}
+
+	private static String text(JsonArray array, int index) {
+		return index < array.size() && array.get(index).isJsonPrimitive() ? array.get(index).getAsString() : "";
+	}
+
+	private static double value(JsonArray array, int index) {
+		return index < array.size() && array.get(index).isJsonPrimitive() && array.get(index).getAsJsonPrimitive().isNumber() ? array.get(index).getAsDouble() : 0;
+	}
+
+	/** One way to get the item, in a box of its own. */
+	private int route(JsonArray route, int x, int y, int w) {
+		int pad = ui.px(16);
+		List<Control> real = next;
+		boolean wasDry = ui.dry;
+		ui.dry = true;
+		next = new ArrayList<>();
+		int bottom = routeBody(route, x + pad, y + pad, w - 2 * pad);
+		ui.dry = wasDry;
+		next = real;
+		ui.box(x, y, w, bottom - y + pad, ui.px(12), SURFACE, EDGE);
+		return routeBody(route, x + pad, y + pad, w - 2 * pad) + pad;
+	}
+
+	private int routeBody(JsonArray route, int x, int y, int w) {
+		String type = text(route, 0);
+		if (type.equals("Drop")) {
+			ui.text(text(route, 1), x, y + ui.px(9), 14, Weight.BOLD, TEXT);
+			List<String> parts = new ArrayList<>();
+			parts.add(text(route, 2).isEmpty() ? "Chance unknown" : text(route, 2));
+			if (value(route, 3) > 1) parts.add("× " + number(value(route, 3)));
+			if (route.size() > 4 && !route.get(4).isJsonNull()) {
+				String extra = Library.pretty(route.get(4));
+				if (!extra.isEmpty()) parts.add(extra);
+			}
+			ui.text(ui.cut(String.join(" · ", parts), w, 12, Weight.REGULAR), x, y + ui.px(30), 12, Weight.REGULAR, MUTED);
+			return y + ui.px(40);
+		}
+		boolean craft = type.equals("crafting");
+		boolean shop = type.equals("Shop");
+		boolean kat = type.equals("Kat");
+		String title = shop ? text(route, 1) + " · × " + number(value(route, 3))
+				: kat ? "Kat · " + number(value(route, 1)) + " coins" : (craft ? "Crafting table" : "Forge") + " · × " + number(value(route, 1));
+		ui.text(title, x, y + ui.px(9), 14, Weight.BOLD, TEXT);
+		y += ui.px(24);
+		if (!shop && value(route, 3) > 0) {
+			ui.text(number(value(route, 3) / 3600) + " h · base time", x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+			y += ui.px(18);
+		}
+		y += ui.px(8);
+		JsonArray slots = route.size() > 2 && route.get(2).isJsonArray() ? route.get(2).getAsJsonArray() : new JsonArray();
+		Map<String, Double> totals = new LinkedHashMap<>();
+		for (JsonElement slot : slots) {
+			if (slot.isJsonArray()) totals.merge(slot.getAsJsonArray().get(0).getAsString(), value(slot.getAsJsonArray(), 1), Double::sum);
+		}
+		int listX = x;
+		int gridBottom = y;
+		if (craft) {
+			int slot = ui.px(57);
+			int gap = ui.px(4);
+			for (int i = 0; i < slots.size() && i < 9; i++) {
+				int sx = x + i % 3 * (slot + gap);
+				int sy = y + i / 3 * (slot + gap);
+				Rectangle place = new Rectangle(sx, sy, slot, slot);
+				JsonElement pair = slots.get(i);
+				if (!pair.isJsonArray()) {
+					ui.box(sx, sy, slot, slot, ui.px(8), DEEP, EDGE);
+					continue;
+				}
+				String id = pair.getAsJsonArray().get(0).getAsString();
+				Library.Entry found = library.get(id);
+				ui.box(sx, sy, slot, slot, ui.px(8), overContent(place) ? HOVER : DEEP, EDGE);
+				if (found != null) ui.icon(found.icon(), sx + (slot - ui.px(32)) / 2, sy + (slot - ui.px(32)) / 2, ui.px(32));
+				String count = number(value(pair.getAsJsonArray(), 1));
+				ui.text(count, sx + slot - ui.px(6) - ui.textWidth(count, 16, Weight.BOLD), sy + slot - ui.px(13), 16, Weight.BOLD, TEXT);
+				if (overContent(place)) tooltip = (found == null ? id : found.n()) + " × " + count;
+				if (found != null) next.add(new Control("~route-slot:" + i, place, () -> openEntry(found.id())));
+			}
+			gridBottom = y + 3 * slot + 2 * gap;
+			listX = x + 3 * slot + 2 * gap + ui.px(24);
+		}
+		int listW = x + w - listX;
+		int gap = ui.px(8);
+		int columns = Math.max(1, (listW + gap) / (ui.px(210) + gap));
+		int tileWidth = (listW - (columns - 1) * gap) / columns;
+		int rows = Math.ceilDiv(totals.size(), columns);
+		int tileHeight = ui.px(58);
+		int listY = craft ? y + Math.max(0, (gridBottom - y - rows * (tileHeight + gap) + gap) / 2) : y;
+		int i = 0;
+		for (var total : totals.entrySet()) {
+			Library.Entry found = library.get(total.getKey());
+			int tx = listX + i % columns * (tileWidth + gap);
+			int ty = listY + i / columns * (tileHeight + gap);
+			if (found != null) {
+				tile(found, number(total.getValue()) + " × " + found.n(), tx, ty, tileWidth, tileHeight, () -> openEntry(found.id()));
+			} else {
+				ui.text(number(total.getValue()) + " × " + Library.label(total.getKey()), tx, ty + tileHeight / 2, 12, Weight.REGULAR, MUTED);
+			}
+			i++;
+		}
+		int listBottom = totals.isEmpty() ? listY : listY + rows * (tileHeight + gap) - gap;
+		return Math.max(gridBottom, listBottom);
+	}
+
+	/** A tile with an icon and a name that opens the item's details. Returns where the next one goes. */
+	private int smallItem(String id, double count, int x, int y, int w) {
+		Library.Entry found = library.get(id);
+		if (found == null) {
+			ui.text((count > 0 ? number(count) + " × " : "") + Library.label(id), x, y + ui.px(10), 12, Weight.REGULAR, MUTED);
+			return y + ui.px(24);
+		}
+		return y + tile(found, (count > 0 ? number(count) + " × " : "") + found.n(), x, y, w, ui.px(58), () -> openEntry(found.id())) + ui.px(6);
+	}
+
+	// ---- The recipe of an item ----
+
+	private int drawItem(int x, int y, int w) {
+		PlannerData.Item found = data.items().get(item);
+		if (found == null) return y;
+		Library.Entry reference = library.named(item);
+		int icon = found.icon() >= 0 ? found.icon() : reference == null ? -1 : reference.icon();
+		int end = header(x, y, icon, "Recipes", item, nameColor(item));
+		int middle = y + ui.px(30);
+		end = pill(tierOf(item).replace('_', ' '), end + ui.px(14), middle, nameColor(item)) + ui.px(10);
+		boolean pinned = app.pinned(item);
+		String name = item;
+		Rectangle pin = new Rectangle(end, middle - ui.px(16), ui.px(32), ui.px(32));
+		ui.box(pin.x, pin.y, pin.width, pin.height, ui.px(8), pinned ? SELECTED : overContent(pin) ? HOVER : SURFACE, pinned ? ACCENT : EDGE);
+		ui.text(pinned ? "◆" : "◇", pin.x + pin.width / 2 - ui.textWidth("◆", 14, Weight.MEDIUM) / 2, middle, 14, Weight.MEDIUM, pinned ? ACCENT : TEXT);
+		next.add(new Control("~pin", pin, () -> app.pin(name, !pinned)));
+		if (overContent(pin)) tooltip = pinned ? "Unpin" : "Pin, to see what it still takes while playing";
+		y += ui.px(62);
+
+		List<PlannerData.Recipe> recipes = found.recipes();
+		PlannerData.Recipe main = data.recipe(item);
+		int chipX = x;
+		int chips = y + ui.px(13);
+		if (!recipes.isEmpty()) {
+			recipe = Math.floorMod(recipe, recipes.size());
+			PlannerData.Recipe shown = recipes.get(recipe);
+			chipX = chip(shown.forge() ? "Forge" : "Crafting", chipX, chips, false) + ui.px(8);
+			if (shown.requires() != null && !shown.requires().isEmpty()) chipX = chip(shown.requires(), chipX, chips, false) + ui.px(8);
+			if (shown.forge()) chip("Forge Time: " + duration(shown.seconds()), chipX, chips, true);
+		} else {
+			chip("Not made from other items", chipX, chips, false);
+		}
+		y += ui.px(26) + ui.px(14);
+		if (reference != null) {
+			button("~reference", "View item in the library", x, y + ui.px(20), false, false, () -> openEntry(reference.id()));
+			y += ui.px(40) + ui.px(24);
+		}
+
+		int gap = ui.px(16);
+		int right = Math.min(ui.px(320), w / 3);
+		int leftW = w - right - gap;
+		int rightX = x + leftW + gap;
+		int recipeEnd = card(x, y, leftW, top -> drawRecipe(recipes, x + ui.px(20), top, leftW - ui.px(40)));
+		Materials.Plan plan = main == null ? null : Materials.plan(data, item, 1, owned());
+		int progressEnd = card(rightX, y, right, top -> drawProgress(plan, rightX + ui.px(20), top, right - ui.px(40)));
+		y = Math.max(recipeEnd, progressEnd) + gap;
+		if (plan == null) return y - gap;
+		int top = y;
+		int treeEnd = card(x, top, leftW, at -> drawTree(plan, x + ui.px(20), at, leftW - ui.px(40)));
+		int totalEnd = card(rightX, top, right, at -> drawTotals(plan, rightX + ui.px(20), at, right - ui.px(40)));
+		return Math.max(treeEnd, totalEnd);
+	}
+
+	private int drawRecipe(List<PlannerData.Recipe> recipes, int x, int y, int w) {
+		if (recipes.isEmpty()) {
+			cardTitle("Recipe", x, y);
+			ui.text("There is no recipe for it.", x, y + ui.px(40), 14, Weight.REGULAR, MUTED);
+			return y + ui.px(54);
+		}
+		PlannerData.Recipe shown = recipes.get(recipe);
+		String title = (shown.forge() ? "The Forge · " : "Crafting recipe · ") + shown.count() + " × " + item;
+		cardTitle(ui.cut(title, w - (recipes.size() > 1 ? ui.px(150) : 0), 16, Weight.BOLD), x, y);
+		if (recipes.size() > 1) {
+			int middle = y + ui.px(11);
+			Rectangle nextButton = button("~recipe-next", "›", x + w, middle, false, true, () -> recipe++);
+			String of = (recipe + 1) + " of " + recipes.size();
+			int textX = nextButton.x - ui.px(8) - ui.textWidth(of, 13, Weight.REGULAR);
+			ui.text(of, textX, middle, 13, Weight.REGULAR, MUTED);
+			button("~recipe-prev", "‹", textX - ui.px(8), middle, false, true, () -> recipe--);
+		}
+		y += ui.px(38);
+		int panelEnd = gamePanel(shown, x, y);
+		int listX = x + ui.px(272);
+		int listW = w - ui.px(272);
+		int listEnd = y;
+		if (listW > ui.px(160)) {
+			ui.text("Ingredients · total per recipe", listX, y + ui.px(8), 12, Weight.REGULAR, MUTED);
+			int at = y + ui.px(20);
+			int i = 0;
+			for (var ingredient : shown.ingredients().entrySet()) {
+				String name = ingredient.getKey();
+				Rectangle place = new Rectangle(listX, at, listW - ui.px(26), ui.px(36));
+				if (overContent(place)) ui.round(place.x - ui.px(6), place.y, place.width + ui.px(6), place.height, ui.px(8), 0xFF1F1F22);
+				if (i > 0) ui.fill(listX, at, listW, line(), EDGE);
+				ui.icon(data, name, listX, at + ui.px(8), ui.px(20));
+				int end = ui.text(ui.cut(name, listW - ui.px(170), 14, Weight.MEDIUM), listX + ui.px(32), at + ui.px(18), 14, Weight.MEDIUM, nameColor(name));
+				pill(tierOf(name).replace('_', ' '), end + ui.px(8), at + ui.px(18), nameColor(name));
+				String count = "× " + number(ingredient.getValue());
+				ui.text(count, listX + listW - ui.px(34) - ui.textWidth(count, 14, Weight.BOLD), at + ui.px(18), 14, Weight.BOLD, TEXT);
+				boolean pinned = app.pinned(name);
+				ui.text(pinned ? "◆" : "◇", listX + listW - ui.px(16), at + ui.px(18), 13, Weight.MEDIUM, pinned ? ACCENT : MUTED);
+				Rectangle pin = new Rectangle(listX + listW - ui.px(24), at, ui.px(24), ui.px(36));
+				next.add(new Control("~pin-ingredient:" + name, pin, () -> app.pin(name, !pinned)));
+				next.add(new Control("~ingredient:" + name, place, () -> openItem(name)));
+				at += ui.px(36);
+				i++;
+			}
+			listEnd = at;
+		}
+		y = Math.max(panelEnd, listEnd) + ui.px(14);
+		List<String> notes = new ArrayList<>();
+		if (shown.requires() != null && !shown.requires().isEmpty()) notes.add("Requires: " + shown.requires());
+		if (shown.forge()) notes.add("Base forge time · " + duration(shown.seconds()));
+		if (!notes.isEmpty()) {
+			ui.text(ui.cut(String.join(" / ", notes), w, 12, Weight.REGULAR), x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+			y += ui.px(18);
+		}
+		return y;
+	}
+
+	/** The crafting table or the Forge, drawn like the game's own, as the desktop planner does. */
+	private int gamePanel(PlannerData.Recipe shown, int x, int y) {
+		int slot = ui.px(40);
+		int edge = Math.max(2, ui.px(3));
+		int pad = ui.px(10);
+		int label = ui.px(26);
+		int w = ui.px(252);
+		int forgeRows = Math.max(1, Math.ceilDiv(shown.ingredients().size(), 3));
+		int rows = shown.forge() ? forgeRows : 3;
+		int h = pad + label + rows * slot + pad;
+		ui.fill(x, y, w, h, 0xFF000000);
+		ui.fill(x + edge / 2, y + edge / 2, w - edge, h - edge, 0xFFFFFFFF);
+		ui.fill(x + edge, y + edge, w - edge - edge / 2, h - edge - edge / 2, 0xFF555555);
+		ui.fill(x + edge, y + edge, w - 2 * edge, h - 2 * edge, 0xFFC6C6C6);
+		ui.gameText(shown.forge() ? "Forge inputs" : "Crafting", x + pad, y + pad, ui.px(14), 0xFF404040, false);
+		int top = y + pad + label;
+		List<String> slots;
+		List<Integer> counts;
+		if (shown.forge()) {
+			slots = new ArrayList<>(shown.ingredients().keySet());
+			counts = new ArrayList<>(shown.ingredients().values());
+		} else {
+			slots = shown.slots();
+			counts = shown.counts();
+		}
+		int columns = shown.forge() ? Math.min(3, Math.max(1, slots.size())) : 3;
+		int cells = shown.forge() ? slots.size() : 9;
+		for (int i = 0; i < cells; i++) {
+			String ingredient = i < slots.size() ? slots.get(i) : null;
+			int count = i < counts.size() ? counts.get(i) : 0;
+			gameSlot("~slot:" + i, ingredient, count, x + pad + i % columns * slot, top + i / columns * slot, slot);
+		}
+		int arrowX = x + pad + columns * slot + ui.px(10);
+		int arrowY = top + rows * slot / 2;
+		int arrowW = ui.px(30);
+		int thick = ui.px(8);
+		ui.fill(arrowX, arrowY - thick / 2, arrowW - ui.px(10), thick, 0xFF8B8B8B);
+		for (int i = 0; i < ui.px(12); i++) ui.fill(arrowX + arrowW - ui.px(12) + i, arrowY - ui.px(12) + i, 1, 2 * (ui.px(12) - i), 0xFF8B8B8B);
+		int result = ui.px(48);
+		gameSlot("~slot:result", item, shown.count(), arrowX + arrowW + ui.px(10), arrowY - result / 2, result);
+		return y + h;
+	}
+
+	private void gameSlot(String name, String ingredient, long count, int x, int y, int size) {
+		int edge = Math.max(1, ui.px(2));
+		ui.fill(x, y, size, size, 0xFF373737);
+		ui.fill(x + edge, y + edge, size - edge, size - edge, 0xFFFFFFFF);
+		ui.fill(x + edge, y + edge, size - 2 * edge, size - 2 * edge, 0xFF8B8B8B);
 		if (ingredient == null) return;
-		int icon = size * 3 / 4;
+		Rectangle place = new Rectangle(x, y, size, size);
+		if (overContent(place)) ui.fill(x + edge, y + edge, size - 2 * edge, size - 2 * edge, 0xFFA3A3A3);
+		int icon = size - 2 * edge - ui.px(6);
 		ui.icon(data, ingredient, x + (size - icon) / 2, y + (size - icon) / 2, icon);
 		if (count > 1) {
 			String text = count >= 10_000 ? count / 1000 + "k" : Long.toString(count);
-			ui.text(text, x + size - ui.px(4) - ui.textWidth(text, 12, true), y + size - ui.px(9), 12, true, Ui.TEXT, true);
+			int textSize = ui.px(14);
+			ui.gameText(text, x + size - edge - ui.px(1) - ui.gameTextWidth(text, textSize), y + size - edge - ui.px(15), textSize, 0xFFFFFFFF, true);
 		}
-		if (hover) tooltip = ingredient + (count > 1 ? " × " + number(count) : "");
+		if (overContent(place)) tooltip = ingredient + (count > 1 ? " × " + number(count) : "");
 		next.add(new Control(name, place, () -> openItem(ingredient)));
 	}
 
-	private static String duration(int seconds) {
-		if (seconds <= 0) return "no time";
-		long days = seconds / 86_400;
-		long hours = seconds / 3600 % 24;
-		long minutes = seconds / 60 % 60;
-		List<String> parts = new ArrayList<>();
-		if (days > 0) parts.add(days + "d");
-		if (hours > 0) parts.add(hours + "h");
-		if (minutes > 0) parts.add(minutes + "m");
-		if (parts.isEmpty()) parts.add(seconds + "s");
-		return String.join(" ", parts);
+	private int drawProgress(Materials.Plan plan, int x, int y, int w) {
+		int middle = y + ui.px(11);
+		ui.text("Progress", x, middle, 16, Weight.BOLD, TEXT);
+		int types = plan == null ? 0 : plan.totals().size();
+		int carried = plan == null ? 0 : (int) plan.totals().keySet().stream().filter(name -> !plan.missing().containsKey(name)).count();
+		double share = types == 0 ? 1 : (double) carried / types;
+		String percent = Math.round(share * 100) + " %";
+		ui.text(percent, x + w - ui.textWidth(percent, 20, Weight.BOLD), middle, 20, Weight.BOLD, TEXT);
+		y += ui.px(34);
+		int h = ui.px(8);
+		ui.round(x, y, w, h, h / 2, 0xFF2A2A2F);
+		if (share > 0) ui.round(x, y, Math.max(h, (int) (w * share)), h, h / 2, share >= 1 ? DONE : ACCENT);
+		y += h + ui.px(14);
+		ui.text(plan == null ? "Not made from other items." : carried + " of " + types + " material types carried", x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+		y += ui.px(24);
+		if (plan != null) {
+			boolean pinned = app.pinned(item);
+			String name = item;
+			Rectangle pin = new Rectangle(x, y, w, ui.px(40));
+			boolean hover = overContent(pin);
+			if (pinned) ui.box(pin.x, pin.y, pin.width, pin.height, ui.px(9), hover ? HOVER : SURFACE, EDGE);
+			else ui.round(pin.x, pin.y, pin.width, pin.height, ui.px(9), hover ? ACCENT_HOVER : ACCENT);
+			String text = pinned ? "Pinned · shown while playing" : "Pin to follow it while playing";
+			ui.text(text, pin.x + pin.width / 2 - ui.textWidth(text, 14, Weight.MEDIUM) / 2, pin.y + pin.height / 2, 14, Weight.MEDIUM, pinned ? TEXT : ON_ACCENT);
+			next.add(new Control("~progress-pin", pin, () -> app.pin(name, !pinned)));
+			y += ui.px(52);
+		}
+		for (String part : ui.wrap("Counts what you carry in your inventory. Saved locally, and shared with the desktop planner on this computer.", w, 12, Weight.REGULAR)) {
+			ui.text(part, x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
+			y += ui.px(17);
+		}
+		return y;
 	}
 
-	private int drawMaterials(Ui ui, List<Control> next, PlannerData.Recipe main, int x, int y, int w) {
-		int pad = ui.px(16);
-		int top = y;
-		y += pad;
-		ui.text("What it takes", x + pad, y + ui.px(8), 14, true, Ui.TEXT);
-		y += ui.px(30);
-		if (main == null) {
-			ui.text("Nothing: it is not made from other items.", x + pad, y + ui.px(6), 12, false, Ui.MUTED);
-			y += ui.px(26) + pad;
-			drawCardBehind(ui, x, top, w, y - top);
-			return y;
-		}
-		Materials.Plan plan = Materials.plan(data, item, 1, owned());
-		if (plan.missing().isEmpty()) {
-			ui.text("You carry everything for it.", x + pad, y + ui.px(6), 12, true, Ui.DONE);
-		} else {
-			ui.text("Still to get, counting what you carry:", x + pad, y + ui.px(6), 12, false, Ui.MUTED);
-		}
-		y += ui.px(26);
-		int row = ui.px(26);
-		for (var entry : plan.missing().entrySet()) {
-			String name = entry.getKey();
-			Rectangle place = new Rectangle(x + pad, y, w - 2 * pad, row);
-			if (over(place)) ui.round(place.x - ui.px(4), place.y, place.width + ui.px(8), row, ui.px(6), 0xFF222226);
-			ui.icon(data, name, place.x, y + ui.px(3), ui.px(20));
-			ui.text(ui.cut(number(entry.getValue()) + " × " + name, place.width - ui.px(30), 12, false), place.x + ui.px(28), y + row / 2, 12, false, Ui.TEXT);
-			next.add(new Control("~missing:" + name, place, () -> openItem(name)));
-			y += row;
-		}
-		y += ui.px(14);
-		ui.text("Made from", x + pad, y + ui.px(6), 12, true, Ui.MUTED);
-		y += ui.px(24);
+	private int drawTree(Materials.Plan plan, int x, int y, int w) {
+		cardTitle("Crafting tree", x, y);
+		ui.text("Everything it is made from. Quantities are already multiplied.", x, y + ui.px(32), 12, Weight.REGULAR, MUTED);
+		y += ui.px(50);
 		List<Row> rows = new ArrayList<>();
 		flatten(plan.root(), 0, rows);
+		int row = ui.px(46);
 		for (Row line : rows.subList(1, rows.size())) {
 			Materials.Node node = line.node;
-			Rectangle place = new Rectangle(x + pad, y, w - 2 * pad, row);
-			int indent = (line.depth - 1) * ui.px(16);
-			if (over(place)) ui.round(place.x - ui.px(4), place.y, place.width + ui.px(8), row, ui.px(6), 0xFF222226);
-			ui.icon(data, node.name(), place.x + indent, y + ui.px(3), ui.px(20));
-			String have = node.have() > 0 ? "  (" + number(Math.min(node.have(), node.need())) + " carried)" : "";
-			int color = node.done() ? Ui.DONE : Ui.TEXT;
-			ui.text(ui.cut(number(node.need()) + " × " + node.name() + have, place.width - indent - ui.px(30), 12, false),
-					place.x + indent + ui.px(28), y + row / 2, 12, false, color);
+			int indent = (line.depth - 1) * ui.px(22);
+			Rectangle place = new Rectangle(x, y, w, row);
+			if (overContent(place)) ui.round(x - ui.px(6), y, w + ui.px(12), row, ui.px(8), 0xFF1F1F22);
+			if (line.depth > 1) ui.fill(x + indent - ui.px(12), y, line(), row, EDGE);
+			checkbox(x + indent, y + row / 2, node.done());
+			ui.icon(data, node.name(), x + indent + ui.px(28), y + (row - ui.px(24)) / 2, ui.px(24));
 			String name = node.name();
+			int end = ui.text(ui.cut(name, w - indent - ui.px(200), 14, Weight.MEDIUM), x + indent + ui.px(62), y + ui.px(16), 14, Weight.MEDIUM, nameColor(name));
+			pill(tierOf(name).replace('_', ' '), end + ui.px(8), y + ui.px(16), nameColor(name));
+			PlannerData.Recipe made = data.recipe(name);
+			String under = node.have() > 0 ? number(Math.min(node.have(), node.need())) + " carried"
+					: made == null ? "" : made.forge() ? "Forge Time: " + duration(made.seconds()) : "Crafted";
+			if (!under.isEmpty()) ui.text(under, x + indent + ui.px(62), y + ui.px(33), 12, Weight.REGULAR, node.have() > 0 ? DONE : MUTED);
+			String count = number(node.need()) + " ×";
+			ui.text(count, x + w - ui.textWidth(count, 14, Weight.BOLD), y + row / 2, 14, Weight.BOLD, node.done() ? DONE : COUNT);
 			next.add(new Control("~tree:" + name, place, () -> openItem(name)));
 			y += row;
 		}
-		y += pad;
-		drawCardBehind(ui, x, top, w, y - top);
+		return y;
+	}
+
+	private void checkbox(int x, int middle, boolean on) {
+		int size = ui.px(18);
+		ui.box(x, middle - size / 2, size, size, ui.px(4), on ? DONE : DEEP, on ? DONE : 0xFF4A4A50);
+		if (on) ui.text("✓", x + ui.px(3), middle, 13, Weight.BOLD, 0xFF0F2414);
+	}
+
+	private int drawTotals(Materials.Plan plan, int x, int y, int w) {
+		cardTitle("Total materials", x, y);
+		boolean all = plan.missing().isEmpty();
+		ui.text(all ? "You carry everything for it." : "Still to get, counting what you carry.", x, y + ui.px(32), 12, Weight.REGULAR, all ? DONE : MUTED);
+		y += ui.px(50);
+		int row = ui.px(42);
+		for (var total : plan.totals().entrySet()) {
+			String name = total.getKey();
+			long missing = plan.missing().getOrDefault(name, 0L);
+			Rectangle place = new Rectangle(x, y, w, row);
+			if (overContent(place)) ui.round(x - ui.px(6), y, w + ui.px(12), row, ui.px(8), 0xFF1F1F22);
+			checkbox(x, y + row / 2, missing == 0);
+			ui.icon(data, name, x + ui.px(28), y + (row - ui.px(24)) / 2, ui.px(24));
+			ui.text(ui.cut(name, w - ui.px(120), 14, Weight.MEDIUM), x + ui.px(60), y + row / 2, 14, Weight.MEDIUM, nameColor(name));
+			String count = number(missing == 0 ? total.getValue() : missing) + " ×";
+			ui.text(count, x + w - ui.textWidth(count, 14, Weight.BOLD), y + row / 2, 14, Weight.BOLD, missing == 0 ? DONE : COUNT);
+			next.add(new Control("~missing:" + name, place, () -> openItem(name)));
+			y += row;
+		}
 		return y;
 	}
 
@@ -550,112 +1289,189 @@ public final class PlannerScreen extends Screen {
 		for (Materials.Node child : node.children()) flatten(child, depth + 1, rows);
 	}
 
+	private static String duration(int seconds) {
+		if (seconds <= 0) return "no time";
+		if (seconds % 3600 == 0 && seconds < 86_400 * 3) return seconds / 3600 + " h";
+		long days = seconds / 86_400;
+		long hours = seconds / 3600 % 24;
+		long minutes = seconds / 60 % 60;
+		List<String> parts = new ArrayList<>();
+		if (days > 0) parts.add(days + " d");
+		if (hours > 0) parts.add(hours + " h");
+		if (minutes > 0) parts.add(minutes + " min");
+		if (parts.isEmpty()) parts.add(seconds + " s");
+		return String.join(" ", parts);
+	}
+
 	// ---- Pinned items ----
 
-	private int drawPinned(Ui ui, List<Control> next, Rectangle content, int y) {
-		ui.text("Pinned items", content.x, y + ui.px(12), 14, true, Ui.TEXT);
+	private int drawPinned(int x, int y, int w) {
+		header(x, y, library.navIcon("Pinned"), "Planner", "Pinned", TITLE);
 		Overlays overlays = app.overlays();
 		boolean on = overlays.on(Overlays.Kind.PINS);
-		button(ui, next, "~pins-overlay", on ? "Shown while playing" : "Hidden while playing", content.x + content.width, y + ui.px(12), false, true,
-				() -> overlays.on(Overlays.Kind.PINS, !on));
-		y += ui.px(30);
-		ui.text("What each pinned item still needs, counting what you carry. Items you carry are used for the first one first.",
-				content.x, y + ui.px(8), 12, false, Ui.MUTED);
-		y += ui.px(34);
+		button("~pins-overlay", on ? "Shown while playing" : "Hidden while playing", x + w, y + ui.px(25), false, true, () -> overlays.on(Overlays.Kind.PINS, !on));
+		y += ui.px(50) + ui.px(24);
 		List<String> pins = app.pins();
-		if (pins.isEmpty()) {
-			ui.text("Nothing is pinned yet. Open an item in the library and pin it.", content.x, y + ui.px(10), 12, false, Ui.MUTED);
-			return y + ui.px(30);
-		}
 		List<Materials.Plan> plans = Materials.planAll(data, pins, owned());
-		int row = ui.px(24);
-		for (Materials.Plan plan : plans) {
-			String name = plan.root().name();
-			int top = y;
-			int pad = ui.px(14);
-			y += pad;
-			ui.icon(data, name, content.x + pad, y, ui.px(32));
-			ui.text(ui.cut(name, content.width - ui.px(260), 14, true), content.x + pad + ui.px(44), y + ui.px(9), 14, true, tierColor(name));
-			boolean ready = plan.missing().isEmpty();
-			ui.text(ready ? "Ready to make" : plan.missing().size() + " materials still to get", content.x + pad + ui.px(44), y + ui.px(27), 12, false,
-					ready ? Ui.DONE : Ui.MUTED);
-			Rectangle unpin = button(ui, next, "~unpin:" + name, "Unpin", content.x + content.width - pad, y + ui.px(16), false, true, () -> app.pin(name, false));
-			button(ui, next, "~open:" + name, "Open", unpin.x - ui.px(8), y + ui.px(16), false, true, () -> openItem(name));
-			y += ui.px(44);
-			int shown = 0;
-			for (var entry : plan.missing().entrySet()) {
-				if (shown++ == MISSING_PER_PIN) break;
-				ui.icon(data, entry.getKey(), content.x + pad + ui.px(44), y + ui.px(2), ui.px(18));
-				ui.text(ui.cut(number(entry.getValue()) + " × " + entry.getKey(), content.width - ui.px(120), 12, false),
-						content.x + pad + ui.px(70), y + row / 2, 12, false, Ui.TEXT);
-				y += row;
+		y = card(x, y, w, top -> {
+			int left = x + ui.px(20);
+			int inner = w - ui.px(40);
+			cardTitle("Pinned recipes", left, top);
+			long done = plans.stream().filter(plan -> plan.missing().isEmpty()).count();
+			int types = plans.stream().mapToInt(plan -> plan.totals().size()).sum();
+			int carried = plans.stream().mapToInt(plan -> (int) plan.totals().keySet().stream().filter(name -> !plan.missing().containsKey(name)).count()).sum();
+			String percent = (types == 0 ? 0 : Math.round(100.0 * carried / types)) + "%";
+			int right = stat(percent, "of materials", left + inner, top + ui.px(11)) - ui.px(16);
+			right = stat(number(done), "complete", right, top + ui.px(11)) - ui.px(16);
+			stat(number(pins.size()), "pinned", right, top + ui.px(11));
+			int at = top + ui.px(40);
+			if (pins.isEmpty()) {
+				ui.text("No pinned recipes yet. Open a recipe and click its pin.", left, at + ui.px(10), 14, Weight.REGULAR, LORE);
+				at += ui.px(28);
+				button("~browse", "Browse the library", left, at + ui.px(20), false, false, () -> show(Page.LIBRARY));
+				at += ui.px(52);
 			}
-			int more = plan.missing().size() - MISSING_PER_PIN;
-			if (more > 0) {
-				ui.text("and " + more + " more", content.x + pad + ui.px(70), y + row / 2, 12, false, Ui.MUTED);
-				y += row;
-			}
-			y += pad - ui.px(4);
-			drawCardBehind(ui, content.x, top, content.width, y - top);
-			y += ui.px(12);
+			for (Materials.Plan plan : plans) at = pinRow(plan, left, at, inner) + ui.px(10);
+			ui.text("Pins and progress are saved locally, and shared with the desktop planner on this computer.", left, at + ui.px(8), 12, Weight.REGULAR, MUTED);
+			return at + ui.px(18);
+		});
+		List<String> saved = app.saved();
+		if (!saved.isEmpty()) {
+			y += ui.px(16);
+			y = card(x, y, w, top -> {
+				cardTitle("Saved from the library", x + ui.px(20), top);
+				return entryGrid(saved, x + ui.px(20), top + ui.px(36), w - ui.px(40));
+			});
 		}
 		return y;
 	}
 
+	/** A number with a word after it, like 3 pinned, that ends at the right. Returns where it starts. */
+	private int stat(String value, String word, int right, int middle) {
+		int wordWidth = ui.textWidth(word, 12, Weight.REGULAR);
+		int valueWidth = ui.textWidth(value, 14, Weight.BOLD);
+		ui.text(word, right - wordWidth, middle, 12, Weight.REGULAR, MUTED);
+		ui.text(value, right - wordWidth - ui.px(6) - valueWidth, middle, 14, Weight.BOLD, TEXT);
+		return right - wordWidth - ui.px(6) - valueWidth;
+	}
+
+	private int pinRow(Materials.Plan plan, int x, int y, int w) {
+		String name = plan.root().name();
+		int pad = ui.px(14);
+		List<Map.Entry<String, Long>> missing = new ArrayList<>(plan.missing().entrySet());
+		int shown = Math.min(MISSING_PER_PIN, missing.size());
+		int rows = Math.ceilDiv(shown, 2);
+		int h = pad + ui.px(48) + ui.px(14) + rows * ui.px(26) + (missing.size() > MISSING_PER_PIN ? ui.px(24) : 0) + pad;
+		ui.box(x, y, w, h, ui.px(12), SURFACE, EDGE);
+		int at = y + pad;
+		ui.icon(data, name, x + pad, at + ui.px(6), ui.px(32));
+		int end = ui.text(ui.cut(name, w - ui.px(340), 16, Weight.BOLD), x + pad + ui.px(46), at + ui.px(12), 16, Weight.BOLD, nameColor(name));
+		pill(tierOf(name).replace('_', ' '), end + ui.px(8), at + ui.px(12), nameColor(name));
+		boolean ready = missing.isEmpty();
+		int types = plan.totals().size();
+		double share = types == 0 ? 1 : 1 - (double) missing.size() / types;
+		ui.text(ready ? "Ready to make" : missing.size() + " of " + types + " materials still to get", x + pad + ui.px(46), at + ui.px(33), 12, Weight.REGULAR,
+				ready ? DONE : MUTED);
+		Rectangle unpin = button("~unpin:" + name, "Unpin", x + w - pad, at + ui.px(22), false, true, () -> app.pin(name, false));
+		button("~open:" + name, "Open", unpin.x - ui.px(8), at + ui.px(22), true, true, () -> openItem(name));
+		at += ui.px(48) + ui.px(4);
+		int barH = ui.px(6);
+		ui.round(x + pad, at, w - 2 * pad, barH, barH / 2, 0xFF2A2A2F);
+		if (share > 0) ui.round(x + pad, at, Math.max(barH, (int) ((w - 2 * pad) * share)), barH, barH / 2, ready ? DONE : ACCENT);
+		at += ui.px(14);
+		int half = (w - 2 * pad) / 2;
+		for (int i = 0; i < shown; i++) {
+			var missingEntry = missing.get(i);
+			int cx = x + pad + i % 2 * half;
+			int cy = at + i / 2 * ui.px(26);
+			ui.icon(data, missingEntry.getKey(), cx, cy + ui.px(3), ui.px(20));
+			ui.text(ui.cut(number(missingEntry.getValue()) + " × " + missingEntry.getKey(), half - ui.px(40), 13, Weight.REGULAR), cx + ui.px(28), cy + ui.px(13), 13,
+					Weight.REGULAR, LORE);
+		}
+		at += rows * ui.px(26);
+		if (missing.size() > MISSING_PER_PIN) ui.text("and " + (missing.size() - MISSING_PER_PIN) + " more", x + pad + ui.px(28), at + ui.px(10), 12, Weight.REGULAR, MUTED);
+		return y + h;
+	}
+
 	// ---- Settings ----
 
-	private int drawSettings(Ui ui, List<Control> next, Rectangle content, int y) {
-		ui.text("Settings", content.x, y + ui.px(12), 14, true, Ui.TEXT);
-		y += ui.px(44);
-		int right = content.x + content.width;
-		int row = ui.px(58);
+	private int drawSettings(int x, int y, int w) {
+		header(x, y, -1, "Planner", "Settings", TITLE);
+		y += ui.px(50) + ui.px(24);
+		int width = Math.min(w, ui.px(760));
+		return card(x, y, width, top -> {
+			int left = x + ui.px(20);
+			int right = x + width - ui.px(20);
+			int at = top;
+			Map<String, Object> key = OpenKey.state();
+			boolean choosingKey = (Boolean) key.get("choosing");
+			int start = at;
+			at = setting("Open the planner with", choosingKey ? "Press a key, or Escape to keep the old one" : (String) key.get("name"), left, at, right - left);
+			Rectangle change = button("~key-change", choosingKey ? "Press a key…" : "Change", right, start + ui.px(28), choosingKey, true, OpenKey::choose);
+			if (!(Boolean) key.get("isDefault")) button("~key-reset", "Default key", change.x - ui.px(8), start + ui.px(28), false, true, OpenKey::reset);
 
-		Map<String, Object> key = OpenKey.state();
-		boolean choosing = (Boolean) key.get("choosing");
-		setting(ui, content.x, y, "Open the planner with", choosing ? "Press a key, or Escape to keep the old one" : (String) key.get("name"));
-		Rectangle change = button(ui, next, "~key-change", choosing ? "Press a key..." : "Change", right, y + ui.px(16), choosing, true, OpenKey::choose);
-		if (!(Boolean) key.get("isDefault")) button(ui, next, "~key-reset", "Reset", change.x - ui.px(8), y + ui.px(16), false, true, OpenKey::reset);
-		y += row;
+			boolean pins = app.overlays().on(Overlays.Kind.PINS);
+			start = at;
+			at = setting("Show pinned items on the screen", "What each pinned item still needs, while you play.", left, at, right - left);
+			toggle("~pins-switch", pins, right, start + ui.px(28), () -> app.overlays().on(Overlays.Kind.PINS, !pins));
 
-		int percent = Math.round(app.size() * 100);
-		setting(ui, content.x, y, "Size of the planner", percent + "%. Ctrl and + or - also change it.");
-		Rectangle bigger = button(ui, next, "~size+", "+", right, y + ui.px(16), false, true, () -> app.zoom(1));
-		Rectangle smaller = button(ui, next, "~size-", "-", bigger.x - ui.px(8), y + ui.px(16), false, true, () -> app.zoom(-1));
-		if (percent != 100) button(ui, next, "~size-reset", "Reset", smaller.x - ui.px(8), y + ui.px(16), false, true, () -> app.zoom(0));
-		y += row;
+			boolean actions = app.actionsBuilds();
+			start = at;
+			at = setting("Update to Actions builds instead of releases", actions
+					? "The loader also takes builds of open pull requests, from the next start on. They can contain unfinished work."
+					: "The loader takes the newest release when the game starts.", left, at, right - left);
+			toggle("~channel", actions, right, start + ui.px(28), () -> app.actionsBuilds(!actions));
 
-		setting(ui, content.x, y, "Overlays over the game", "The pinned items, the timer and the pop-ups: on or off, place and background.");
-		button(ui, next, "~edit-overlays", "Edit", right, y + ui.px(16), false, true, this::editOverlays);
-		y += row;
+			int percent = Math.round(app.size() * 100);
+			start = at;
+			at = setting("Size of the planner", percent + "%. Ctrl and + or - also change it.", left, at, right - left);
+			Rectangle bigger = button("~size+", "+", right, start + ui.px(28), false, true, () -> app.zoom(1));
+			Rectangle smaller = button("~size-", "-", bigger.x - ui.px(8), start + ui.px(28), false, true, () -> app.zoom(-1));
+			if (percent != 100) button("~size-reset", "Reset", smaller.x - ui.px(8), start + ui.px(28), false, true, () -> app.zoom(0));
 
-		boolean actions = app.actionsBuilds();
-		setting(ui, content.x, y, "Update to Actions builds instead of releases", actions
-				? "The loader also takes builds of open pull requests, from the next start on. They can contain unfinished work."
-				: "The loader takes the newest release when the game starts.");
-		button(ui, next, "~channel", actions ? "On" : "Off", right, y + ui.px(16), actions, true, () -> app.actionsBuilds(!actions));
-		y += row;
+			start = at;
+			at = setting("Overlays over the game", "The pinned items, the timer and the pop-ups: on or off, place and background.", left, at, right - left);
+			button("~edit-overlays", "Edit", right, start + ui.px(28), false, true, this::editOverlays);
 
-		setting(ui, content.x, y, "Desktop planner", PlannerApp.sharesWithDesktop()
-				? "Your pins are shared with the desktop planner on this computer."
-				: "Install the desktop planner to share your pins with it.");
-		y += row;
-
-		setting(ui, content.x, y, "Commands", "/sp opens the planner, /sp <item> searches, /sp overlays edits the overlays.");
-		return y + row;
+			at = setting("Desktop planner", PlannerApp.sharesWithDesktop()
+					? "Your pins are shared with the desktop planner on this computer."
+					: "Install the desktop planner to share your pins with it.", left, at, right - left);
+			at = setting("Commands", "/sp opens the planner, /sp <item> searches, /sp overlays edits the overlays.", left, at, right - left);
+			return at - ui.px(18);
+		});
 	}
 
-	private static void setting(Ui ui, int x, int y, String title, String text) {
-		ui.text(title, x, y + ui.px(8), 12, true, Ui.TEXT);
-		ui.text(text, x, y + ui.px(28), 12, false, Ui.MUTED);
+	/** A line of the settings, with room for its button on the right. Returns where the next one starts. */
+	private int setting(String title, String text, int x, int y, int w) {
+		ui.text(title, x, y + ui.px(14), 14, Weight.MEDIUM, TEXT);
+		int at = y + ui.px(34);
+		for (String part : ui.wrap(text, w - ui.px(240), 12, Weight.REGULAR)) {
+			ui.text(part, x, at, 12, Weight.REGULAR, MUTED);
+			at += ui.px(17);
+		}
+		int end = Math.max(y + ui.px(56), at);
+		ui.fill(x, end + ui.px(4), w, line(), EDGE);
+		return end + ui.px(18);
 	}
 
-	private void drawTooltip(Ui ui, String text) {
-		int w = ui.textWidth(text, 12, true) + ui.px(20);
-		int h = ui.px(28);
+	/** An on and off switch, with its right edge at x. */
+	private void toggle(String name, boolean on, int right, int middle, Runnable action) {
+		int w = ui.px(44);
+		int h = ui.px(24);
+		Rectangle place = new Rectangle(right - w, middle - h / 2, w, h);
+		ui.round(place.x, place.y, w, h, h / 2, on ? ACCENT : 0xFF3A3A40);
+		int knob = h - ui.px(6);
+		ui.round(on ? place.x + w - knob - ui.px(3) : place.x + ui.px(3), place.y + ui.px(3), knob, knob, knob / 2, on ? ON_ACCENT : TEXT);
+		next.add(new Control(name, place, action));
+	}
+
+	private void drawTooltip(String text) {
+		int w = ui.textWidth(text, 13, Weight.MEDIUM) + ui.px(20);
+		int h = ui.px(30);
 		int x = Math.min((int) mouseX + ui.px(14), ui.width - w - 4);
 		int y = Math.max(4, (int) mouseY - h - ui.px(6));
-		ui.box(x, y, w, h, ui.px(7), 0xFF101012, Ui.EDGE);
-		ui.text(text, x + ui.px(10), y + h / 2, 12, true, Ui.TEXT);
+		ui.box(x, y, w, h, ui.px(8), 0xFF0E0E10, EDGE);
+		ui.text(text, x + ui.px(10), y + h / 2, 13, Weight.MEDIUM, TEXT);
 	}
 
 	// ---- Mouse ----
@@ -681,18 +1497,11 @@ public final class PlannerScreen extends Screen {
 			movedX += (int) Math.round(mouseX - oldX);
 			movedY += (int) Math.round(mouseY - oldY);
 		} else if (draggingTimer) {
-			var window = minecraft.getWindow();
-			Rectangle place = timerPlace();
-			app.overlays().move(Overlays.Kind.TIMER, (int) mouseX - holdX, (int) mouseY - holdY, place.width, place.height, window.getWidth(), window.getHeight());
+			var gameWindow = minecraft.getWindow();
+			app.overlays().move(Overlays.Kind.TIMER, (int) mouseX - holdX, (int) mouseY - holdY, lastTimer.width, lastTimer.height, gameWindow.getWidth(),
+					gameWindow.getHeight());
 		}
 	}
-
-	private Rectangle timerPlace() {
-		return lastTimer;
-	}
-
-	/** Where the timer was drawn last. */
-	private Rectangle lastTimer = new Rectangle();
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
@@ -706,15 +1515,29 @@ public final class PlannerScreen extends Screen {
 			back();
 			return true;
 		}
+		if (event.button() == InputConstants.MOUSE_BUTTON_5) {
+			forward();
+			return true;
+		}
 		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
 		if (overlayClick()) return true;
 		for (Control control : controls) {
-			if (control.place.contains(mouseX, mouseY)) {
-				control.action.run();
+			if (!control.place.contains(mouseX, mouseY)) continue;
+			// A click next to the open choices closes them.
+			if (choosing != null && !control.name.startsWith("choice") && !control.name.startsWith("~filter:")) {
+				choosing = null;
 				return true;
 			}
+			control.action.run();
+			return true;
 		}
-		if (titleBar.contains(mouseX, mouseY)) {
+		if (choosing != null) {
+			choosing = null;
+			return true;
+		}
+		// The top bar and the top of the side menu move the planner, like the title bar of a window.
+		Rectangle logo = new Rectangle(window.x, window.y, topBar.x - window.x, topBar.height + Ui.measuring().px(14));
+		if (topBar.contains(mouseX, mouseY) || logo.contains(mouseX, mouseY)) {
 			draggingWindow = true;
 			return true;
 		}
@@ -723,10 +1546,10 @@ public final class PlannerScreen extends Screen {
 
 	/** The timer and the pop-ups are over the planner. */
 	private boolean overlayClick() {
-		Ui ui = Ui.measuring();
+		Ui measure = Ui.measuring();
 		Timer timer = app.timer();
 		if (timer.open()) {
-			Rectangle place = app.place(ui, Overlays.Kind.TIMER);
+			Rectangle place = app.place(measure, Overlays.Kind.TIMER);
 			if (timer.click(mouseX, mouseY)) return true;
 			if (place.contains(mouseX, mouseY)) {
 				draggingTimer = true;
@@ -735,7 +1558,7 @@ public final class PlannerScreen extends Screen {
 				return true;
 			}
 		}
-		PlannerApp.Note note = app.noteAt(ui, mouseX, mouseY);
+		PlannerApp.Note note = app.noteAt(measure, mouseX, mouseY);
 		if (note != null) {
 			app.dismiss(note);
 			return true;
@@ -757,6 +1580,10 @@ public final class PlannerScreen extends Screen {
 			return true;
 		}
 		if (app.timer().open() && app.timer().scroll(pixelsX(x), pixelsY(y), amount)) return true;
+		if (choosing != null) {
+			choiceScroll = Math.max(0, choiceScroll - amount * Ui.measuring().px(60));
+			return true;
+		}
 		scroll = Math.clamp(scroll - amount * Ui.measuring().px(64), 0, maxScroll);
 		return true;
 	}
@@ -775,7 +1602,8 @@ public final class PlannerScreen extends Screen {
 		swallow = event.key() == opener;
 		if (swallow) return true;
 		if (event.isEscape()) {
-			onClose();
+			if (choosing != null) choosing = null;
+			else onClose();
 			return true;
 		}
 		if (minecraft.hasControlDown()) {
@@ -791,20 +1619,20 @@ public final class PlannerScreen extends Screen {
 			}
 			return true;
 		}
-		int line = Ui.measuring().px(32);
+		int step = Ui.measuring().px(40);
 		switch (event.key()) {
 			case InputConstants.KEY_BACKSPACE -> {
-				if (allSelected || minecraft.hasControlDown()) setQuery("");
+				if (allSelected) setQuery("");
 				else if (!query.isEmpty()) setQuery(query.substring(0, query.offsetByCodePoints(query.length(), -1)));
-				else if (page != Page.LIBRARY) back();
+				else back();
 			}
 			case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
-				if (page == Page.LIBRARY && !results.isEmpty()) openItem(results.getFirst());
+				if (page == Page.LIBRARY && !results.isEmpty()) openEntry(results.getFirst().id());
 			}
-			case InputConstants.KEY_DOWN -> scroll = Math.min(maxScroll, scroll + line);
-			case InputConstants.KEY_UP -> scroll = Math.max(0, scroll - line);
-			case InputConstants.KEY_PAGEDOWN -> scroll = Math.min(maxScroll, scroll + 10 * line);
-			case InputConstants.KEY_PAGEUP -> scroll = Math.max(0, scroll - 10 * line);
+			case InputConstants.KEY_DOWN -> scroll = Math.min(maxScroll, scroll + step);
+			case InputConstants.KEY_UP -> scroll = Math.max(0, scroll - step);
+			case InputConstants.KEY_PAGEDOWN -> scroll = Math.min(maxScroll, scroll + 10 * step);
+			case InputConstants.KEY_PAGEUP -> scroll = Math.max(0, scroll - 10 * step);
 			case InputConstants.KEY_HOME -> scroll = 0;
 			case InputConstants.KEY_END -> scroll = maxScroll;
 			default -> {

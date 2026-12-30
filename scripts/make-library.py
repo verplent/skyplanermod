@@ -1,0 +1,127 @@
+"""Makes the mod's item library and its icons from what scripts/read-library.js read in the desktop planner.
+
+    pip install pillow
+    node scripts/export-data.js ../skyblock-planner
+    npm install --no-save playwright
+    node scripts/read-library.js ../skyblock-planner build
+    python scripts/make-library.py ../skyblock-planner build
+
+It writes planner-data/library.json, adds each item's icon to planner-data/items.json, and draws textures/icons.png
+with every icon once.
+"""
+import base64
+import io
+import json
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+planner, read = Path(sys.argv[1]), Path(sys.argv[2])
+root = Path(__file__).parent.parent
+assets = root / 'src/client/resources/assets/skyblock-planner'
+data = root / 'src/main/resources/planner-data'
+CELL = 32
+COLUMNS = 60
+
+library = json.loads((read / 'library.json').read_text('utf-8'))
+recipe_icons = json.loads((read / 'recipe-icons.json').read_text('utf-8'))
+items_file = json.loads((data / 'items.json').read_text('utf-8'))
+
+sources = []
+index = {}
+
+
+def icon(source):
+    """The place of the picture in the sheet, -1 for none."""
+    if not source:
+        return -1
+    if source not in index:
+        index[source] = len(sources)
+        sources.append(source)
+    return index[source]
+
+
+for name, item in items_file['items'].items():
+    item['icon'] = icon(recipe_icons.get(name))
+
+
+SKIPPED = {'id', 'n', 'icon', 'tier', 'category', 'l', 'hint', 'm', 'routes', 'use', 'offers', 'loot', 'rift'}
+SKILLS = {'CATACOMBS': 'Catacombs', 'SLAYER': 'Slayer', 'RIFT': 'The Rift'}
+
+
+def pretty(value):
+    """Like pretty() of the desktop planner's library, only to know whether there is something to show."""
+    if value is None:
+        return '—'
+    if isinstance(value, list):
+        return ' · '.join(pretty(v) for v in value)
+    if isinstance(value, dict):
+        return '  /  '.join(f'{k} → {pretty(v)}' for k, v in value.items())
+    return str(value)
+
+
+def entry(item_id, item):
+    """Leaves out what is empty, so that the file stays small. The other fields of the item are folds of its details."""
+    found = {'id': item_id, 'n': item['n'], 'icon': icon(item.get('icon'))}
+    for key, short in (('tier', 'tier'), ('category', 'cat'), ('l', 'l'), ('hint', 'hint'), ('routes', 'routes'), ('use', 'use'),
+                       ('offers', 'offers'), ('loot', 'loot'), ('rift', 'rift')):
+        if item.get(key):
+            found[short] = item[key]
+    folds = []
+    for key, value in item.items():
+        if key not in SKIPPED and pretty(value):
+            title = SKILLS.get(key, key.replace('_', ' '))
+            folds.append([title[0].upper() + title[1:], value])
+    if folds:
+        found['folds'] = folds
+    return found
+
+
+entries = [entry(item['id'], item) for item in library['order']]
+others = [entry(item_id, item) for item_id, item in library['extra'].items()]
+nav = {label: icon(source) for label, source in library['nav']}
+lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in entries]
+other_lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in others]
+(data / 'library.json').write_text('{"format":1,\n"logo":' + str(icon(library['logo'])) + ',\n"nav":' + json.dumps(nav, ensure_ascii=False, separators=(',', ':'))
+                                   + ',\n"alias":' + json.dumps(library['alias'], separators=(',', ':')) + ',\n"items":[\n'
+                                   + ',\n'.join(lines) + '\n],\n"others":[\n' + ',\n'.join(other_lines) + '\n]}\n', 'utf-8')
+items_file['format'] = 3
+lines = [f'{json.dumps(name)}:{json.dumps(item, separators=(",", ":"))}' for name, item in items_file['items'].items()]
+(data / 'items.json').write_text('{"format":3,"items":{\n' + ',\n'.join(lines) + '\n}}\n', 'utf-8')
+
+
+def picture(source):
+    """An icon is a path in the planner's pages or a data URL."""
+    try:
+        if source.startswith('data:'):
+            return Image.open(io.BytesIO(base64.b64decode(source.split(',', 1)[1])))
+        return Image.open(planner / 'src' / source.lstrip('/'))
+    except (OSError, ValueError):
+        print('No picture for', source[:60])
+        return Image.new('RGBA', (CELL, CELL))
+
+
+def fit(image):
+    """Fills a cell with the image and keeps its pixels sharp when it grows."""
+    image = image.convert('RGBA')
+    box = image.getbbox()
+    if box is None:
+        return image.resize((CELL, CELL))
+    # Icons of one pixel art size stay on the pixel grid, others lose their empty edges.
+    if image.width not in (16, 32) or image.height != image.width:
+        image = image.crop(box)
+    scale = CELL / max(image.size)
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    image = image.resize(size, Image.Resampling.NEAREST if scale > 1 and CELL % max(image.size) == 0 else Image.Resampling.LANCZOS)
+    cell = Image.new('RGBA', (CELL, CELL))
+    cell.paste(image, ((CELL - size[0]) // 2, (CELL - size[1]) // 2))
+    return cell
+
+
+rows = -(-len(sources) // COLUMNS)
+atlas = Image.new('RGBA', (COLUMNS * CELL, rows * CELL))
+for i, source in enumerate(sources):
+    atlas.paste(fit(picture(source)), (i % COLUMNS * CELL, i // COLUMNS * CELL))
+atlas.save(assets / 'textures/icons.png', optimize=True)
+print(f'{len(entries)} items in the library, {len(sources)} icons, {atlas.size}')

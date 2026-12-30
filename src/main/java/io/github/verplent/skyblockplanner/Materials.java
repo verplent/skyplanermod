@@ -19,6 +19,17 @@ public final class Materials {
 
 	/** @param missing the raw materials that the player still has to get */
 	public record Plan(Node root, Map<String, Long> missing) {
+		/** Everything at the ends of the tree together: the raw materials, and what is carried instead of being made. */
+		public Map<String, Long> totals() {
+			Map<String, Long> totals = new LinkedHashMap<>();
+			for (Node child : root.children) add(child, totals);
+			return totals;
+		}
+
+		private static void add(Node node, Map<String, Long> totals) {
+			if (node.children.isEmpty()) totals.merge(node.name, node.need, Long::sum);
+			for (Node child : node.children) add(child, totals);
+		}
 	}
 
 	private final PlannerData data;

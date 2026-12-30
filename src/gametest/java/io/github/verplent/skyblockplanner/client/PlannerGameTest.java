@@ -3,6 +3,7 @@ package io.github.verplent.skyblockplanner.client;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.PlannerData;
 import io.github.verplent.skyblockplanner.SharedProgress;
 import java.awt.Rectangle;
@@ -67,14 +68,15 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 			// Without the planner's font, the game falls back to its own and only writes that to the log.
 			int width = context.computeOnClient(client -> client.font.width(Component.literal("SkyBlock").withStyle(
-					Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyblock-planner", "semibold_42"))))));
+					Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyblock-planner", "bold_42"))))));
 			check(width > 150, "The planner's font was not loaded");
 
-			int items = context.computeOnClient(client -> PlannerClient.data().items().size());
-			check(screen().results().size() == items, "The library shows " + screen().results().size() + " of " + items + " items");
+			int items = context.computeOnClient(client -> PlannerClient.library().find("", "", "").size());
+			check(items > 9000 && screen().results().size() == items, "The library shows " + screen().results().size() + " of " + items + " items");
 			mouseIsWhereItLooks();
 			everyPageOpens();
 			everyItemOpens();
+			filters();
 			search();
 			itemPage();
 			pinned();
@@ -139,7 +141,32 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			context.waitTick();
 			check(Objects.equals(screen().item(), name), "The page of " + name + " did not open");
 		}
+		// And every twentieth item of the library.
+		List<String> ids = context.computeOnClient(client -> PlannerClient.library().items().stream().map(Library.Entry::id).toList());
+		for (int i = 0; i < ids.size(); i += 20) {
+			String id = ids.get(i);
+			context.runOnClient(client -> screen().openEntry(id));
+			context.waitTick();
+			check(Objects.equals(screen().entry(), id), "The details of " + id + " did not open");
+		}
 		context.runOnClient(client -> screen().show(PlannerScreen.Page.LIBRARY));
+	}
+
+	/** The filters of the library choose from a list, like the desktop planner's. */
+	private void filters() {
+		clickPlanner("filter:rarity");
+		settle();
+		context.takeScreenshot("filter-open");
+		clickPlanner("choice:LEGENDARY");
+		check(screen().results().size() > 0 && context.computeOnClient(client -> screen().controlNames().stream().noneMatch(name -> name.startsWith("choice:"))),
+				"The choice did not close the list");
+		int legendary = screen().results().size();
+		check(legendary < 9446, "The rarity filter does not filter: " + legendary);
+		settle();
+		context.takeScreenshot("filtered");
+		clickPlanner("filter:rarity");
+		clickPlanner("choice:");
+		check(screen().results().size() > legendary, "All did not bring back everything");
 	}
 
 	private void search() {
@@ -159,7 +186,17 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		check(screen().query().equals("hyperion"), "Ctrl and A does not work: " + screen().query());
 		press(InputConstants.KEY_RETURN);
-		check(screen().page() == PlannerScreen.Page.ITEM && "Hyperion".equals(screen().item()), "Enter does not open the result: " + screen().item());
+		check(screen().page() == PlannerScreen.Page.DETAIL && "HYPERION".equals(screen().entry()), "Enter does not open the result: " + screen().entry());
+		settle();
+		context.takeScreenshot("details");
+		// The details open their folds, and lead to the planner's page of the recipe.
+		reveal("~fold:Stats");
+		clickPlanner("fold:Stats");
+		settle();
+		context.takeScreenshot("details-fold");
+		reveal("~planner");
+		clickPlanner("planner");
+		check(screen().page() == PlannerScreen.Page.ITEM && "Hyperion".equals(screen().item()), "Planner details does not open the recipe: " + screen().item());
 		settle();
 		context.takeScreenshot("item");
 	}
@@ -270,6 +307,9 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickTimer("toggle");
 		check(!timer.ringing(), "Stop did not stop the ringing");
 		context.runOnClient(client -> timer.change(2, 299)); // Back to five minutes.
+		// The timer is over the top bar of the planner.
+		clickPlanner("nav:timer");
+		check(!timer.open(), "The timer did not close");
 	}
 
 	private void sizes() {
