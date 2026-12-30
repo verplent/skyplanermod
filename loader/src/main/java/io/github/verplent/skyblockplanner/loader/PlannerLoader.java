@@ -40,9 +40,9 @@ public final class PlannerLoader implements LanguageAdapter {
 	private static final LogCategory LOG = LogCategory.createCustom("SkyBlockPlannerLoader");
 	private static final String NAME = "SkyBlock Planner Loader: ";
 	private static final String MOD = "skyblock-planner";
-	private static final String RELEASES = "https://github.com/verplent/skyplanermod/releases/";
-	/** The test of the loader has its own builds. */
-	private static final String SOURCE = System.getProperty("skyblock-planner.builds");
+	private static final String RELEASES = "https://api.github.com/repos/verplent/skyplanermod/releases/";
+	/** The test of the loader has its own release. */
+	private static final String SOURCE = System.getProperty("skyblock-planner.release");
 
 	public PlannerLoader() {
 		try {
@@ -63,22 +63,23 @@ public final class PlannerLoader implements LanguageAdapter {
 			return;
 		}
 		Path folder = FabricLoader.getInstance().getConfigDir().resolve(MOD);
-		String builds = SOURCE != null ? SOURCE : RELEASES + (wantsActionsBuilds(folder.resolve("settings.json")) ? "download/actions-build/" : "latest/download/");
+		String release = SOURCE != null ? SOURCE : RELEASES + (wantsActionsBuilds(folder.resolve("settings.json")) ? "tags/actions-build" : "latest");
 		String minecraft = Builds.minecraft(version("minecraft"));
-		var loader = new Builds(folder.resolve("builds"), URI.create(builds), minecraft, Duration.ofSeconds(60),
+		var loader = new Builds(folder.resolve("builds"), URI.create(release), minecraft, Duration.ofSeconds(60),
 				message -> Log.info(LOG, NAME + message));
-		byte[] planner;
-		try (InputStream own = resource(minecraft + ".jar"); InputStream shared = resource("shared.jar")) {
-			planner = Parts.join(own, shared);
+		List<Path> jars = loader.choose();
+		if (jars.isEmpty()) {
+			Log.warn(LOG, NAME + "There is no version of the planner here yet. The next start with internet downloads it.");
+			return;
 		}
-		List<Path> jars = loader.choose(new Builds.Build(version(MOD + "-loader"), "", Builds.sha512(planner)), planner);
 		for (Path jar : jars) {
-			boolean builtIn = jar.equals(jars.getLast());
+			// The last one is tried even if the game did not start with it last time: there is nothing else.
+			boolean last = jar.equals(jars.getLast());
 			LoaderModMetadata mod;
 			try {
 				mod = read(jar);
 			} catch (IOException e) {
-				if (builtIn) throw e;
+				if (last) throw e;
 				Log.warn(LOG, NAME + "Could not read " + jar.getFileName() + ": " + e);
 				continue;
 			}
@@ -87,7 +88,7 @@ public final class PlannerLoader implements LanguageAdapter {
 				Log.warn(LOG, NAME + "Version " + mod.getVersion() + " needs " + missing);
 				continue;
 			}
-			if (!builtIn && !loader.mayStart(jar)) {
+			if (!last && !loader.mayStart(jar)) {
 				Log.warn(LOG, NAME + "The game did not start with version " + mod.getVersion() + " last time, so it is left out once");
 				continue;
 			}
@@ -99,12 +100,6 @@ public final class PlannerLoader implements LanguageAdapter {
 
 	private static String version(String mod) {
 		return FabricLoader.getInstance().getModContainer(mod).orElseThrow().getMetadata().getVersion().getFriendlyString();
-	}
-
-	private static InputStream resource(String name) throws IOException {
-		InputStream in = PlannerLoader.class.getResourceAsStream("/skyblock-planner-loader/" + name);
-		if (in == null) throw new IOException("Missing " + name);
-		return in;
 	}
 
 	/** The switch in the planner's settings. The game's JSON library is not there yet. */

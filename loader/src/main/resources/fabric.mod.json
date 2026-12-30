@@ -11,6 +11,9 @@
   },
   "license": "MIT",
   "environment": "client",
+  "custom": {
+    "skyblock-planner:loader": "github-releases"
+  },
   "languageAdapters": {
     "skyblock-planner-loader": "io.github.verplent.skyblockplanner.loader.PlannerLoader"
   },

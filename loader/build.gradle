@@ -1,5 +1,5 @@
-// The jar for the mods folder, the same one for every Minecraft version. It loads the newest build of the mod for the
-// version of the game, and has the builds from the same run built in.
+// The jar for the mods folder, the same one for every Minecraft version. Like the loader of Stray, it downloads the
+// newest build of the mod for the version of the game from GitHub's latest release, and has no mod inside of it.
 plugins {
 	id 'java'
 }
@@ -32,7 +32,8 @@ tasks.withType(JavaCompile).configureEach {
 def minecraftVersions = gradle.minecraftVersions
 def modJars = minecraftVersions.collectEntries { [it, project(":${it}").tasks.named('jar').flatMap { it.archiveFile }] }
 
-// What a loader reads to find the newest build for its Minecraft version. Published next to every build.
+// What the loaders from before the one that asks GitHub read to find the newest build. Published until they are gone:
+// the mod from then on puts the new loader into the mods folder in place of an old one.
 def buildInfo = tasks.register('buildInfo') {
 	def version = project.version.toString()
 	def folder = layout.buildDirectory.dir('build-info')
@@ -51,36 +52,6 @@ def buildInfo = tasks.register('buildInfo') {
 	}
 }
 
-// The mod for every version, but what is the same in all of them only once: that is nearly everything. See Parts.java.
-def builtIn = tasks.register('builtIn') {
-	def folder = layout.buildDirectory.dir('built-in')
-	inputs.files modJars.values()
-	outputs.dir folder
-	doLast {
-		def files = modJars.collectEntries { minecraft, jar ->
-			def found = new TreeMap<String, byte[]>()
-			new java.util.zip.ZipFile(jar.get().asFile).withCloseable { zip ->
-				zip.entries().findAll { !it.directory }.each { found[it.name] = zip.getInputStream(it).bytes }
-			}
-			[minecraft, found]
-		}
-		def first = files.values().first()
-		def shared = first.findAll { name, data -> files.values().every { it[name] != null && Arrays.equals(it[name], data) } }
-		def write = { String name, Map<String, byte[]> content ->
-			new java.util.zip.ZipOutputStream(folder.get().file(name).asFile.newOutputStream()).withCloseable { zip ->
-				content.each { file, data ->
-					def entry = new java.util.zip.ZipEntry(file)
-					entry.timeLocal = java.time.LocalDateTime.of(1980, 2, 1, 0, 0)
-					zip.putNextEntry(entry)
-					zip.write(data)
-				}
-			}
-		}
-		write('shared.jar', shared)
-		files.each { minecraft, content -> write("${minecraft}.jar", content.findAll { !shared.containsKey(it.key) }) }
-	}
-}
-
 processResources {
 	def values = [
 			version: project.version,
@@ -94,9 +65,6 @@ processResources {
 
 jar {
 	archiveBaseName = 'skyblock-planner-loader'
-	into('skyblock-planner-loader') {
-		from builtIn
-	}
 	from(rootProject.file('LICENSE'))
 }
 

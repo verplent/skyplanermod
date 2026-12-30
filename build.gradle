@@ -87,17 +87,17 @@ def newerBuild = tasks.register('newerBuild', Zip) {
 		}
 	}
 	destinationDirectory = layout.buildDirectory.dir('loader-test/builds')
-	archiveFileName = 'newer.jar'
+	archiveFileName = "skyblock-planner-mod-${minecraft_version}-999.0.0.jar"
+	// Like GitHub's JSON of a release.
 	doLast {
 		def file = archiveFile.get().asFile
-		def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
-		new File(file.parentFile, "build-${minecraft_version}.properties").text = "version=999.0.0\nfile=${file.name}\nsha512=${sha512}\n"
+		def sha256 = java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()
+		new File(file.parentFile, 'release.json').text = groovy.json.JsonOutput.toJson([tag_name: 'v999.0.0', assets: [
+				[name: file.name, digest: "sha256:${sha256}".toString(), browser_download_url: file.toURI().toString()]]])
 	}
 }
 
-// With -PbuiltIn, there is no newer build, and the loader has to use the one that it comes with.
 tasks.register('runLoaderGameTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
-	def builtIn = providers.gradleProperty('builtIn').present
 	dependsOn newerBuild
 	doNotTrackState('It always runs.')
 	mods.setFrom(project(':loader').tasks.named('jar'), testJar, configurations.productionRuntimeMods)
@@ -105,8 +105,8 @@ tasks.register('runLoaderGameTest', net.fabricmc.loom.task.prod.ClientProduction
 	useXVFB = false
 	jvmArgs.addAll(
 			'-Dfabric.client.gametest',
-			"-Dskyblock-planner.builds=${layout.buildDirectory.dir(builtIn ? 'loader-test/none' : 'loader-test/builds').get().asFile.toPath().toUri()}/".toString(),
-			"-Dskyblock-planner.expected=${builtIn ? project.version : '999.0.0'}".toString(),
+			"-Dskyblock-planner.release=${layout.buildDirectory.file('loader-test/builds/release.json').get().asFile.toPath().toUri()}".toString(),
+			'-Dskyblock-planner.expected=999.0.0',
 			"-Dskyblock-planner.desktop=${runDir.dir('desktop').get().asFile}".toString())
 	if (System.getProperty('os.name').startsWith('Windows')) {
 		// While Minecraft compiles its shaders, Java 25 sometimes fails to extend the stack of a thread on Windows, and the

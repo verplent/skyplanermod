@@ -3,9 +3,13 @@ package io.github.verplent.skyblockplanner.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import io.github.verplent.skyblockplanner.LoaderSwap;
 import io.github.verplent.skyblockplanner.PlannerData;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -13,11 +17,15 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 
 public final class PlannerClient implements ClientModInitializer {
 	private static final String ID = "skyblock-planner";
+	/** The test of the new loader has its own release. */
+	private static final String LOADER_RELEASE = System.getProperty("skyblock-planner.loader-release");
 	private static PlannerData data;
 	private static PlannerApp app;
 	private static PinHud hud;
@@ -35,6 +43,7 @@ public final class PlannerClient implements ClientModInitializer {
 			throw new UncheckedIOException(e);
 		}
 		hud = new PinHud(data, app);
+		FabricLoader.getInstance().getModContainer("skyblock-planner-loader").ifPresent(PlannerClient::replaceOldLoader);
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> app.start());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> app.stop());
 
@@ -94,5 +103,31 @@ public final class PlannerClient implements ClientModInitializer {
 
 	public static PlannerApp app() {
 		return app;
+	}
+
+	/** Loaders from before the one that asks GitHub stop getting updates once releases drop their build-….properties. */
+	private static void replaceOldLoader(ModContainer loader) {
+		if (loader.getMetadata().containsCustomValue("skyblock-planner:loader")) return;
+		List<Path> paths = loader.getOrigin().getKind() == ModOrigin.Kind.PATH ? loader.getOrigin().getPaths() : List.of();
+		if (paths.size() != 1 || !LoaderSwap.inModsFolder(paths.getFirst(), FabricLoader.getInstance().getGameDir().resolve("mods"))) return;
+		Path old = paths.getFirst();
+		URI release = LOADER_RELEASE != null ? URI.create(LOADER_RELEASE) : LoaderSwap.LATEST;
+		Thread download = Thread.startVirtualThread(() -> {
+			try {
+				LoaderSwap.Download found = LoaderSwap.download(old, release);
+				// Fabric reads the old jar until the game is up, so the jars are swapped when it closes.
+				Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+					try {
+						LoaderSwap.swap(found);
+						PlannerApp.LOGGER.info("Replaced the old loader {} with {}, which gets its updates like the loader of Stray", old.getFileName(), found.target().getFileName());
+					} catch (IOException | RuntimeException e) {
+						PlannerApp.LOGGER.warn("Could not replace the old loader {}. The next start tries again", old.getFileName(), e);
+					}
+				}, "SkyBlock Planner loader swap"));
+			} catch (IOException | RuntimeException e) {
+				PlannerApp.LOGGER.warn("Could not download the new loader in place of {}. The next start tries again", old.getFileName(), e);
+			}
+		});
+		download.setName("SkyBlock Planner loader download");
 	}
 }

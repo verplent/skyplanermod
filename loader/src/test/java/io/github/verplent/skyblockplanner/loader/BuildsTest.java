@@ -6,24 +6,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import java.util.zip.ZipOutputStream;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class BuildsTest {
-	private static final byte[] BUILT_IN = "built in".getBytes(StandardCharsets.UTF_8);
+	private static final byte[] OLD = "old".getBytes(StandardCharsets.UTF_8);
 	private static final byte[] NEW = "new".getBytes(StandardCharsets.UTF_8);
 
 	@TempDir
@@ -37,9 +32,20 @@ class BuildsTest {
 		folder = temp.resolve("builds");
 	}
 
-	private void publish(String version, byte[] jar, String sha512) throws IOException {
-		Files.write(online.resolve("mod.jar"), jar);
-		Files.writeString(online.resolve("build-26.2.properties"), "version=" + version + "\nfile=mod.jar\nsha512=" + sha512 + "\n");
+	/** Like GitHub's JSON of a release, with the loader and the mod for both Minecraft versions. */
+	private void publish(String version, byte[] jar, String sha256) throws IOException {
+		var assets = new StringBuilder();
+		for (String minecraft : List.of("26.2", "26.3")) {
+			String name = "skyblock-planner-mod-" + minecraft + "-" + version + ".jar";
+			Files.write(online.resolve(name), jar);
+			assets.append("""
+					{"name": "%s", "digest": "sha256:%s", "browser_download_url": "%s"},
+					""".formatted(name, sha256, online.resolve(name).toUri()));
+		}
+		Files.writeString(online.resolve("release.json"), """
+				{"tag_name": "v%s", "draft": false, "prerelease": false, "assets": [
+				%s{"name": "skyblock-planner-loader-%s.jar", "digest": "sha256:%s", "browser_download_url": "https://example.com/loader.jar"}
+				], "body": "Escapes: \\"\\u00e9\\n", "id": 123, "author": null}""".formatted(version, assets, version, Builds.sha256(OLD)));
 	}
 
 	private Builds builds() {
@@ -47,11 +53,7 @@ class BuildsTest {
 	}
 
 	private Builds builds(String minecraft) {
-		return new Builds(folder, online.toUri(), minecraft, Duration.ofSeconds(10), message -> { });
-	}
-
-	private List<Path> choose() throws IOException {
-		return builds().choose(new Builds.Build("0.3.9", "mod.jar", Builds.sha512(BUILT_IN)), BUILT_IN);
+		return new Builds(folder, online.resolve("release.json").toUri(), minecraft, Duration.ofSeconds(10), message -> { });
 	}
 
 	private Path jar(String version) {
@@ -59,59 +61,69 @@ class BuildsTest {
 	}
 
 	@Test
-	void downloadsANewerBuild() throws IOException {
-		publish("0.3.10", NEW, Builds.sha512(NEW));
-		assertEquals(List.of(jar("0.3.10"), jar("0.3.9")), choose());
+	void downloadsTheNewestBuild() throws IOException {
+		publish("0.3.9", OLD, Builds.sha256(OLD));
+		assertEquals(List.of(jar("0.3.9")), builds().choose());
+		publish("0.3.10", NEW, Builds.sha256(NEW));
+		assertEquals(List.of(jar("0.3.10"), jar("0.3.9")), builds().choose());
 		assertArrayEquals(NEW, Files.readAllBytes(jar("0.3.10")));
-		assertArrayEquals(BUILT_IN, Files.readAllBytes(jar("0.3.9")));
+		assertArrayEquals(OLD, Files.readAllBytes(jar("0.3.9")));
 	}
 
 	@Test
-	void keepsTheLastBuildWhenOffline() throws IOException {
-		publish("0.3.10", NEW, Builds.sha512(NEW));
-		choose();
-		Files.delete(online.resolve("build-26.2.properties"));
-		assertEquals(List.of(jar("0.3.10"), jar("0.3.9")), choose());
+	void hasNothingBeforeTheFirstDownload() throws IOException {
+		assertEquals(List.of(), builds().choose());
+	}
+
+	@Test
+	void keepsTheLastBuildsWhenOffline() throws IOException {
+		publish("0.3.9", OLD, Builds.sha256(OLD));
+		builds().choose();
+		publish("0.3.10", NEW, Builds.sha256(NEW));
+		builds().choose();
+		Files.delete(online.resolve("release.json"));
+		assertEquals(List.of(jar("0.3.10"), jar("0.3.9")), builds().choose());
 		Files.writeString(jar("0.3.10"), "damaged");
-		assertEquals(List.of(jar("0.3.9")), choose());
-	}
-
-	@Test
-	void usesTheBuiltInOneWithoutAnythingElse() throws IOException {
-		assertEquals(List.of(jar("0.3.9")), choose());
-		publish("0.3.8", NEW, Builds.sha512(NEW));
-		assertEquals(List.of(jar("0.3.9")), choose());
-		assertFalse(Files.exists(jar("0.3.8")));
+		assertEquals(List.of(jar("0.3.9")), builds().choose());
 	}
 
 	@Test
 	void refusesADamagedDownload() throws IOException {
-		publish("0.3.10", NEW, Builds.sha512(BUILT_IN));
-		assertEquals(List.of(jar("0.3.9")), choose());
+		publish("0.3.10", NEW, Builds.sha256(OLD));
+		assertEquals(List.of(), builds().choose());
 		assertFalse(Files.exists(jar("0.3.10")));
 	}
 
 	@Test
-	void refusesPathsInTheInfo() {
-		for (String info : new String[] {"version=0.3.1\nfile=../mod.jar", "version=../1\nfile=mod.jar", "version=0.3.1\nfile=https://example.com/mod.jar", ""}) {
-			assertThrows(IOException.class, () -> Builds.Build.parse(info.getBytes(StandardCharsets.UTF_8)), info);
+	void refusesABuildWithoutItsSha256() throws IOException {
+		publish("0.3.10", NEW, Builds.sha256(NEW));
+		Path release = online.resolve("release.json");
+		Files.writeString(release, Files.readString(release).replace("sha256:" + Builds.sha256(NEW), "sha512:abc"));
+		assertEquals(List.of(), builds().choose());
+	}
+
+	@Test
+	void refusesVersionsThatAreNoVersions() {
+		var release = Map.of("assets", List.of(Map.of("name", "skyblock-planner-mod-26.2-../1.jar", "digest", "sha256:" + Builds.sha256(NEW),
+				"browser_download_url", "https://example.com/a.jar")));
+		assertThrows(IOException.class, () -> Builds.find(release, "26.2"));
+		assertThrows(IOException.class, () -> Builds.find(List.of(), "26.2"));
+	}
+
+	@Test
+	void keepsOnlyTheNewestTwo() throws IOException {
+		for (String version : List.of("0.3.9", "0.3.10", "0.3.11")) {
+			publish(version, (version).getBytes(StandardCharsets.UTF_8), Builds.sha256(version.getBytes(StandardCharsets.UTF_8)));
+			builds().choose();
 		}
-	}
-
-	@Test
-	void removesOldBuilds() throws IOException {
-		publish("0.3.10", NEW, Builds.sha512(NEW));
-		choose();
-		publish("0.3.11", NEW, Builds.sha512(NEW));
-		choose();
-		assertFalse(Files.exists(jar("0.3.10")));
-		assertTrue(Files.exists(jar("0.3.11")));
+		assertFalse(Files.exists(jar("0.3.9")));
+		assertEquals(List.of(jar("0.3.11"), jar("0.3.10")), builds().choose());
 	}
 
 	@Test
 	void leavesOutABuildOnceAfterACrash() throws IOException {
-		publish("0.3.10", NEW, Builds.sha512(NEW));
-		Path jar = choose().getFirst();
+		publish("0.3.10", NEW, Builds.sha256(NEW));
+		Path jar = builds().choose().getFirst();
 		assertTrue(builds().mayStart(jar));
 		assertFalse(builds().mayStart(jar));
 		assertTrue(builds().mayStart(jar));
@@ -122,18 +134,21 @@ class BuildsTest {
 
 	@Test
 	void minecraftVersionsKeepTheirOwnBuilds() throws IOException {
-		publish("0.3.10", NEW, Builds.sha512(NEW));
-		choose();
-		Files.writeString(folder.resolve("0.3.8.jar"), "from an old loader");
-		byte[] other = "for 26.3".getBytes(StandardCharsets.UTF_8);
-		// There is no build for 26.3 online, so it must not take the one that 26.2 has downloaded.
-		Path jar = folder.resolve("26.3-0.3.9.jar");
-		assertEquals(List.of(jar), builds("26.3").choose(new Builds.Build("0.3.9", "", Builds.sha512(other)), other));
-		assertArrayEquals(other, Files.readAllBytes(jar));
-		assertFalse(Files.exists(folder.resolve("0.3.8.jar")));
-		Files.delete(online.resolve("build-26.2.properties"));
-		assertEquals(List.of(jar("0.3.10"), jar("0.3.9")), choose());
-		assertTrue(Files.exists(jar));
+		publish("0.3.10", NEW, Builds.sha256(NEW));
+		builds().choose();
+		assertEquals(List.of(folder.resolve("26.3-0.3.10.jar")), builds("26.3").choose());
+		assertEquals(List.of(jar("0.3.10")), builds().choose());
+	}
+
+	@Test
+	void removesWhatTheOldLoadersLeft() throws IOException {
+		Files.createDirectories(folder);
+		for (String name : List.of("0.3.8.jar", "26.2-0.3.51.jar", "build-26.2.properties", "build.properties")) Files.writeString(folder.resolve(name), "old");
+		Files.writeString(folder.resolve("26.3-0.3.51.jar"), "for the other version");
+		publish("0.3.10", NEW, Builds.sha256(NEW));
+		assertEquals(List.of(jar("0.3.10")), builds().choose());
+		for (String name : List.of("0.3.8.jar", "26.2-0.3.51.jar", "build-26.2.properties", "build.properties")) assertFalse(Files.exists(folder.resolve(name)), name);
+		assertTrue(Files.exists(folder.resolve("26.3-0.3.51.jar")));
 	}
 
 	@Test
@@ -144,25 +159,9 @@ class BuildsTest {
 		assertThrows(IOException.class, () -> Builds.minecraft("unknown"));
 	}
 
-	private static InputStream zip(String... files) throws IOException {
-		var data = new ByteArrayOutputStream();
-		try (var zip = new ZipOutputStream(data)) {
-			for (String file : files) {
-				zip.putNextEntry(new ZipEntry(file));
-				if (!file.endsWith("/")) zip.write(file.getBytes(StandardCharsets.UTF_8));
-			}
-		}
-		return new ByteArrayInputStream(data.toByteArray());
-	}
-
 	@Test
-	void joinsTheParts() throws IOException {
-		byte[] jar = Parts.join(zip("fabric.mod.json"), zip("a/", "a/planner.pages", "b"));
-		assertArrayEquals(jar, Parts.join(zip("fabric.mod.json"), zip("a/", "a/planner.pages", "b")));
-		Path file = Files.write(temp.resolve("joined.jar"), jar);
-		try (var zip = new ZipFile(file.toFile())) {
-			assertEquals(List.of("fabric.mod.json", "a/planner.pages", "b"), zip.stream().map(ZipEntry::getName).toList());
-			assertEquals("a/planner.pages", new String(zip.getInputStream(zip.getEntry("a/planner.pages")).readAllBytes(), StandardCharsets.UTF_8));
-		}
+	void readsJson() throws IOException {
+		assertEquals(Map.of("a", List.of(1.0, -2.5, true, "x\"é"), "b", Map.of()), Json.parse(" {\"a\": [1, -2.5e0, true, \"x\\\"\\u00e9\"], \"b\": {}} "));
+		for (String bad : new String[] {"", "{", "[1,]", "{\"a\" 1}", "\"open", "nope", "{} {}"}) assertThrows(IOException.class, () -> Json.parse(bad), bad);
 	}
 }
