@@ -16,7 +16,7 @@ plugins {
 
 // One source tree for every Minecraft version. It is written for the newest one; what differs on an older one is in
 // stonecutter.gradle.kts or in `//? if` comments. Each version has its own gradle.properties in versions/<version>.
-// The loader also reads this list: it makes one jar for each version.
+// The loader also reads this list: its jar has the mod for each of them. Only the first two numbers, so 26.3 is also for 26.3.1.
 gradle.ext.minecraftVersions = ['26.2', '26.3']
 stonecutter {
 	create(rootProject) {
