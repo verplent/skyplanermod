@@ -118,8 +118,12 @@ server.listen(0, '127.0.0.1', async () => {
   const trails = await page.evaluate(TRAILS);
   const trailsExtra = await page.evaluate(TRAILS_EXTRA);
   const trailIcons = await page.evaluate(TRAIL_ICONS);
+  const nucleus = await page.evaluate(NUCLEUS);
+  const pages = await page.evaluate(PAGES);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'trails.json'), JSON.stringify(trails));
+  fs.writeFileSync(path.join(out, 'nucleus.json'), JSON.stringify(nucleus));
+  fs.writeFileSync(path.join(out, 'pages.json'), JSON.stringify(pages));
   fs.writeFileSync(path.join(out, 'trails-extra.json'), JSON.stringify(trailsExtra));
   fs.writeFileSync(path.join(out, 'trail-icons.json'), JSON.stringify(trailIcons));
   fs.writeFileSync(path.join(out, 'guides.json'), JSON.stringify(guides));
@@ -202,4 +206,49 @@ async function TRAIL_ICONS() {
   for (const b of document.querySelectorAll('#trailsMenu button')) { const f = b.querySelector('.v713-icon .v713-front'); if (f) icons[b.innerText.trim().replace(/›$/, '').trim()] = await toPng(f); }
   for (const b of document.querySelectorAll('#v713Quick button')) { const f = b.querySelector('.v713-icon .v713-front'); const t = b.querySelector('strong').textContent; if (f && !icons[t]) icons[t] = await toPng(f); }
   return icons;
+}
+
+function NUCLEUS() {
+  const order = [...document.getElementById('nucItem').options].map((o) => o.value);
+  return { order, loot: Object.fromEntries(order.map((n) => [n, LOOT[n]])), icons: Object.fromEntries(order.map((n) => [n, itemIcon(n)?.getAttribute?.('src') || null])) };
+}
+
+// Kat's pets and what each upgrade needs, and the Museum's donations, as js/kat.js and js/museum.js build them.
+function PAGES() {
+  const { items } = window.GUIDES_DB;
+  const petOrder = progression.sortBy(Object.keys(KAT_PETS), (pet) => [progression.libraryPlace.get(Object.values(KAT_PETS[pet].rarities)[0].id) ?? Infinity]);
+  const idOf = (name) => { const id = itemValues.idOf(name); return id && items[id] ? id : null; };
+  const materials = {};
+  for (const pet of petOrder) for (const row of Object.values(KAT_PETS[pet].rarities)) for (const [name] of (row.kat?.[2] || [])) materials[name] = idOf(name);
+  const clean = (n) => n.replace(/§./g, '');
+  const words = (id) => id.toLowerCase().replaceAll('_', ' ').replace(/(^| )\w/g, (l) => l.toUpperCase());
+  const SET_NAMES = { ARACHNE: "Arachne's Armor", ARMOR_OF_THE_PACK: 'Armor of the Pack', ARMOR_OF_YOG: 'Armor of Yog', BLOSSOM: 'Blossom Set', CHEAP_TUXEDO: 'Cheap Tuxedo',
+    DIVER: "Diver's Armor", ELEGANT_TUXEDO: 'Elegant Tuxedo', FANCY_TUXEDO: 'Fancy Tuxedo', CRIMSON_HUNTER: 'Crimson Hunter Set', DIVAN: "Divan's Armor",
+    DIVAN_EQUIPMENT: 'Pendant of Divan', ELEANOR: "Eleanor's Armor", END: 'Ender Armor', FARM_ARMOR: 'Haymaker Armor', FARM_SUIT: 'Farmhand Armor', FINWAVE: 'Finwave Set',
+    FISHERMAN: 'Fisherman Set', FLAME_BREAKER: 'Flamebreaker Armor', FROZEN: 'Frozen Amulet', GEMSTONE: 'Gemstone Equipment', GILLSPLASH: 'Gillsplash Set',
+    GROWTH: 'Armor of Growth', HONEYCOMB: 'Honeycomb Necklace', ICHTHYIC: 'Ichthyic Set', LOTUS: 'Peony Set', MANGROVE: 'Mangrove Equipment', MELON: 'Tater Armor',
+    MINER_OUTFIT: 'Prospector Armor', MITHRIL: 'Mithril Equipment', MOLTEN: 'Molten Set', PARTY: 'Party Equipment', PERFECT_TIER_12: 'Perfect Armor - Tier XII',
+    PERFECT_TIER_13: 'Perfect Armor - Tier XIII', PESTHUNTER: "Pesthunter's Set", POWER_WITHER: "Necron's Armor", PUMPKIN: 'Sprout Armor', ROSETTA: "Rosetta's Armor",
+    SALMON_NEW: 'Salmon Armor', SEYMOUR: "Seymour's Special Armor", SPECKLED: 'Speckled Equipment', SPEED_WITHER: "Maxor's Armor", TANK_MINER: 'Miner Armor',
+    TANK_WITHER: "Goldor's Armor", TITANIUM: 'Titanium Equipment', VANQUISHED: 'Vanquisher Set', WISE_WITHER: "Storm's Armor" };
+  const SET_XP = { SPONGE: 5 };
+  const donations = new Map();
+  for (const [id, { museum_data: museum }] of Object.entries(items)) {
+    if (!museum) continue;
+    const sets = museum.armor_set_donation_xp;
+    for (const [key, xp] of Object.entries(sets || { [id]: museum.donation_xp })) {
+      if (!donations.has(key)) donations.set(key, { key, name: !sets ? clean(items[id].n) : SET_NAMES[key] || `${words(key.replace(/_ARMOR$/, ''))} Armor`, set: Boolean(sets), category: museum.category, xp: 0, ids: [], upper: null });
+      const d = donations.get(key);
+      d.xp = SET_XP[key] ?? Math.max(d.xp, xp);
+      d.ids.push(id);
+      d.upper ??= museum.parent?.[key] || null;
+    }
+  }
+  for (const d of donations.values()) {
+    if (!donations.has(d.upper)) d.upper = null;
+    d.ids = progression.sortBy(d.ids, (id) => [progression.libraryPlace.get(id) ?? Infinity]);
+  }
+  const inOrder = progression.sortBy([...donations.values()], ({ ids, xp }) => [progression.libraryPlace.get(ids[0]) ?? Infinity, xp]);
+  return { kat: { order: petOrder, pets: KAT_PETS, materials },
+    museum: { donations: inOrder.map((d) => ({ ...d, slots: d.ids.map((id) => items[id].category) })) } };
 }

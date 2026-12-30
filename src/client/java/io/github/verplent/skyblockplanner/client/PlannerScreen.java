@@ -33,7 +33,7 @@ import net.minecraft.network.chat.Component;
  */
 public final class PlannerScreen extends Screen {
 	enum Page {
-		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), GUIDE("Guide"), TRAIL("Trail"),
+		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), GUIDE("Guide"), TRAIL("Trail"), EXTRA("Page"),
 		SETTINGS("Settings");
 
 		final String title;
@@ -156,6 +156,9 @@ public final class PlannerScreen extends Screen {
 	final Kit kit;
 	final GuidePage guidePage;
 	final TrailPage trailPage;
+	final ExtraPage extraPage;
+	/** The Nucleus Calculator, Kat pet care or the Museum on the EXTRA page. */
+	private String extra = "nucleus";
 	/** What a page draws at the top of the content after the page, while it scrolls. */
 	Runnable pinned;
 	/** The trail, or another Mining page, on the TRAIL page, like speed. */
@@ -176,6 +179,7 @@ public final class PlannerScreen extends Screen {
 		this.kit = new Kit(this);
 		this.guidePage = new GuidePage(this, kit);
 		this.trailPage = new TrailPage(this, kit);
+		this.extraPage = new ExtraPage(this, kit);
 		String search = app.takeSearch();
 		if (!search.isEmpty()) setQuery(search);
 		else updateResults();
@@ -240,7 +244,7 @@ public final class PlannerScreen extends Screen {
 	// ---- What is shown ----
 
 	private Route route() {
-		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : page == Page.GUIDE ? guide : page == Page.TRAIL ? trail : null);
+		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : page == Page.GUIDE ? guide : page == Page.TRAIL ? trail : page == Page.EXTRA ? extra : null);
 	}
 
 	private void go(Route to) {
@@ -261,6 +265,8 @@ public final class PlannerScreen extends Screen {
 			guide = to.key;
 		} else if (to.page == Page.TRAIL) {
 			trail = to.key;
+		} else if (to.page == Page.EXTRA) {
+			extra = to.key;
 		}
 		scroll = 0;
 		choosing = null;
@@ -290,7 +296,7 @@ public final class PlannerScreen extends Screen {
 	Runnable shortcut(String key) {
 		return switch (key) {
 			case "hotm" -> () -> show(Page.HOTM);
-			default -> trailPage.has(key) ? () -> openTrail(key) : null;
+			default -> trailPage.has(key) ? () -> openTrail(key) : ExtraPage.has(key) ? () -> openExtra(key) : null;
 		};
 	}
 
@@ -302,6 +308,15 @@ public final class PlannerScreen extends Screen {
 	/** A trail of the Mining page, or its accessories, attributes, calendar or mobs. */
 	void openTrail(String key) {
 		go(new Route(Page.TRAIL, key));
+	}
+
+	/** The Nucleus Calculator, Kat pet care or the Museum. */
+	void openExtra(String key) {
+		go(new Route(Page.EXTRA, key));
+	}
+
+	String extra() {
+		return extra;
 	}
 
 	String trail() {
@@ -385,6 +400,7 @@ public final class PlannerScreen extends Screen {
 			case HOTM -> hotm.draw(left, top, width);
 			case GUIDE -> guidePage.draw(guide, left, top, width);
 			case TRAIL -> trailPage.draw(trail, left, top, width);
+			case EXTRA -> extraPage.draw(extra, left, top, width);
 			case SETTINGS -> drawSettings(left, top, width);
 		};
 		// A page's header that stays at the top while the page scrolls under it.
@@ -473,8 +489,11 @@ public final class PlannerScreen extends Screen {
 		y = navEntry("library", "Item library", "Item library", page == Page.LIBRARY || page == Page.DETAIL || page == Page.ITEM, () -> show(Page.LIBRARY), x, y, w);
 		y = navEntry("pinned", "Pinned", "Pinned" + pins, page == Page.PINNED, () -> show(Page.PINNED), x, y, w);
 		y = navEntry("player", "Player inspector", "Player inspector", page == Page.PLAYER, () -> show(Page.PLAYER), x, y, w);
+		y = extraEntry("museum", x, y, w);
+		y = extraEntry("kat", x, y, w);
 		y = navHeading("Mining tools", x, y);
 		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
+		y = extraEntry("nucleus", x, y, w);
 		y = navHeading("Trails", x, y);
 		for (String key : trailPage.menu()) y = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), page == Page.TRAIL && trailPage.selected(key, trail),
 				() -> openTrail(key), x, y, w);
@@ -503,6 +522,11 @@ public final class PlannerScreen extends Screen {
 		y += ui.px(14);
 		ui.text(text, x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
 		return y + ui.px(26);
+	}
+
+	private int extraEntry(String key, int x, int y, int w) {
+		String label = ExtraPage.label(key);
+		return navEntry(key, label, label, page == Page.EXTRA && key.equals(extra), () -> openExtra(key), x, y, w);
 	}
 
 	private int guideEntry(String key, int x, int y, int w) {

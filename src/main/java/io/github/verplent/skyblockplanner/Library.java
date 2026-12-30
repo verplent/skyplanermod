@@ -126,7 +126,8 @@ public final class Library {
 
 	/** The icon of an entry of the desktop's side menu, -1 for none. */
 	public int navIcon(String label) {
-		return nav.getOrDefault(label, -1);
+		// The desktop's menu also names a page with a "›" after it, where it opens a folder of pages.
+		return nav.getOrDefault(label, nav.getOrDefault(label + "›", -1));
 	}
 
 	/** The other rarities of a pet, from common up, or nothing for things that are not pets. */

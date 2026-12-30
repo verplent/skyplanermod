@@ -86,6 +86,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			playerInspector();
 			guidePages();
 			trailPages();
+			extraPages();
 			scrolling();
 			timerAndPopups();
 			sizes();
@@ -139,6 +140,54 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	}
 
 	/** The pages of the skills, bosses and areas, with their planners, checklists and tables. */
+	private void extraPages() {
+		// The Nucleus Calculator gives the desktop's numbers.
+		clickPlanner("nav:nucleus");
+		check(screen().page() == PlannerScreen.Page.EXTRA && "nucleus".equals(context.computeOnClient(client -> screen().extra())), "The calculator did not open");
+		context.runOnClient(client -> {
+			ExtraPage.Saved saved = screen().extraPage.saved();
+			saved.item = "Divan Fragment";
+			saved.quantity = 24;
+			saved.blessing = false;
+			saved.roller = false;
+			saved.mole = 0;
+			saved.bonus = 0;
+		});
+		clickPlanner("check:nucleus:blessing");
+		check(context.computeOnClient(client -> screen().extraPage.saved().blessing), "Miner's Blessing was not ticked");
+		clickPlanner("check:nucleus:blessing");
+		check(context.computeOnClient(client -> PlannerClient.library().navIcon("Nucleus Calculator")) >= 0, "The calculator has no icon");
+		settle();
+		context.takeScreenshot("nucleus");
+
+		// Kat lists the pets, and a pet opens its stats.
+		clickPlanner("nav:kat");
+		String pet = context.computeOnClient(client -> PlannerClient.pages().pets().getFirst().name());
+		clickPlanner("pet:" + pet);
+		settle();
+		context.takeScreenshot("kat");
+		clickPlanner("text:kat");
+		context.getInput().typeChars("scatha");
+		press(InputConstants.KEY_RETURN);
+		check(context.computeOnClient(client -> screen().controlNames().contains("~pet:Scatha")), "The search did not find Scatha: " + screen().controlNames());
+		clickPlanner("text:kat");
+		for (int i = 0; i < 6; i++) press(InputConstants.KEY_BACKSPACE);
+		press(InputConstants.KEY_RETURN);
+
+		// The museum counts what is ticked.
+		clickPlanner("nav:museum");
+		String first = context.computeOnClient(client -> PlannerClient.pages().donations().getFirst().key());
+		reveal("~donated:" + first);
+		clickPlanner("donated:" + first);
+		check(Boolean.TRUE.equals(context.computeOnClient(client -> screen().extraPage.saved().museum.get(first))), "The donation was not ticked");
+		clickPlanner("museum:category:MINING");
+		check("MINING".equals(context.computeOnClient(client -> screen().extraPage.saved().museumCategory)), "The category was not chosen");
+		clickPlanner("museum:category:");
+		settle();
+		context.takeScreenshot("museum");
+		clickPlanner("donated:" + first);
+	}
+
 	private void trailPages() {
 		List<String> menu = context.computeOnClient(client -> screen().trailPage.menu());
 		check(menu.size() == 15, "There are " + menu.size() + " trail pages");
