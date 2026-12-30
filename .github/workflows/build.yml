@@ -38,9 +38,11 @@ jobs:
 
       - name: Build and run the unit tests
         run: ./gradlew build --stacktrace
+      # The jars are the same on both systems, so only one copy is kept. The release takes it once both tested theirs.
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
         with:
-          name: SkyBlock-Planner-Mod-${{ matrix.name }}
+          name: SkyBlock-Planner-Mod
           path: |
             versions/*/build/libs/*.jar
             loader/build/libs/*.jar
@@ -97,7 +99,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: SkyBlock-Planner-Mod-Linux
+          name: SkyBlock-Planner-Mod
           path: dist
       - name: Collect the files
         run: |
