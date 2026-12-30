@@ -60,7 +60,7 @@ public final class Library {
 		}
 	}
 
-	private record File(int format, int logo, Map<String, Integer> nav, Map<String, String> alias, List<Entry> items, List<Entry> others) {
+	private record File(int format, int logo, Map<String, Integer> nav, Map<String, String> alias, Map<String, String> shards, List<Entry> items, List<Entry> others) {
 	}
 
 	private final List<Entry> items;
@@ -69,6 +69,8 @@ public final class Library {
 	private final Map<String, Integer> place = new HashMap<>();
 	private final Map<String, Entry> byId = new HashMap<>();
 	private final Map<String, String> alias;
+	private final Map<String, List<String>> sources = new HashMap<>();
+	private final Map<String, String> shards;
 	private final Map<String, Entry> byName = new HashMap<>();
 	/** The ids of each pet, from common to its highest rarity. */
 	private final Map<String, List<String>> pets = new HashMap<>();
@@ -77,6 +79,8 @@ public final class Library {
 	private Library(File file) {
 		if (file.format != FORMAT) throw new JsonParseException("The library has another format than this version reads");
 		alias = file.alias == null ? Map.of() : file.alias;
+		shards = file.shards == null ? Map.of() : file.shards;
+		alias.forEach((from, to) -> sources.computeIfAbsent(to, key -> new ArrayList<>(List.of(key))).add(from));
 		logo = file.logo;
 		// The desktop's side menu writes more after some names, like › or T2.
 		file.nav.forEach((label, icon) -> nav.putIfAbsent(label.replaceAll("[›]|T\\d+$", "").strip(), icon));
@@ -157,6 +161,22 @@ public final class Library {
 	/** The library's entry of an item with this name, for items of the recipes. */
 	public Entry named(String name) {
 		return byName.get(name);
+	}
+
+	/** Everything Hypixel may call this item: its own id and those of merged duplicates. */
+	public List<String> sources(String id) {
+		return sources.getOrDefault(id, List.of(id));
+	}
+
+	/** The names the Bazaar may list this item under: its ids, as an enchantment, and as a shard. */
+	public List<String> bazaarNames(String id) {
+		List<String> names = new ArrayList<>(sources(id));
+		names.add("ENCHANTMENT_" + id.replace(';', '_'));
+		Entry entry = get(id);
+		String shard = shards.get(id);
+		if (shard == null && entry != null) shard = "SHARD_" + entry.n().replaceAll(" Shard$", "").toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]+", "_");
+		if (shard != null) names.add(shard);
+		return names;
 	}
 
 	private String real(String id) {

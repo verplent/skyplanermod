@@ -12,6 +12,7 @@ import static io.github.verplent.skyblockplanner.client.PlannerScreen.TITLE;
 
 import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.Pages;
+import io.github.verplent.skyblockplanner.Prices;
 import io.github.verplent.skyblockplanner.client.Kit.Choice;
 import io.github.verplent.skyblockplanner.client.PlannerScreen.Control;
 import io.github.verplent.skyblockplanner.client.Ui.Weight;
@@ -47,13 +48,27 @@ final class ExtraPage {
 		String museumCategory = "";
 		String museumSort = "path";
 		boolean museumOpen;
+		List<Task> tasks = new ArrayList<>();
+	}
+
+	/** A line of the to-do list. */
+	static final class Task {
+		String text;
+		boolean done;
+
+		Task() {
+		}
+
+		Task(String text) {
+			this.text = text;
+		}
 	}
 
 	/** A piece of a line of text, and its color. */
 	private record Piece(String text, int color) {
 	}
 
-	static final List<String> KEYS = List.of("nucleus", "kat", "museum");
+	static final List<String> KEYS = List.of("home", "nucleus", "kat", "museum", "values");
 	/** The colors of the game's words, as the desktop shows them. */
 	private static final Map<String, Integer> COLORS = Map.ofEntries(Map.entry("gold", 0xFFFFB84D), Map.entry("green", 0xFF6FE07A), Map.entry("aqua", 0xFF6FE3F2),
 			Map.entry("light_purple", 0xFFF58AF0), Map.entry("yellow", 0xFFF7E463), Map.entry("red", 0xFFFF7474), Map.entry("blue", 0xFF8D9BFF),
@@ -89,6 +104,8 @@ final class ExtraPage {
 		if (saved.museumText == null) saved.museumText = "";
 		if (saved.museumCategory == null) saved.museumCategory = "";
 		if (saved.museumSort == null) saved.museumSort = "path";
+		if (saved.tasks == null) saved.tasks = new ArrayList<>();
+		saved.tasks.removeIf(task -> task == null || task.text == null);
 	}
 
 	Saved saved() {
@@ -107,6 +124,8 @@ final class ExtraPage {
 		return switch (key) {
 			case "kat" -> kat(x, y, w);
 			case "museum" -> museum(x, y, w);
+			case "values" -> values(x, y, w);
+			case "home" -> home(x, y, w);
 			default -> nucleus(x, y, w);
 		};
 	}
@@ -703,11 +722,340 @@ final class ExtraPage {
 		s.next.add(new Control("~entry:" + first, name, () -> s.openEntry(first)));
 	}
 
+	// ---- Item value tracker ----
+
+	/** What is typed in each alert's box, and the price picked, until Set. */
+	private final Map<String, String> alertDrafts = new HashMap<>();
+	private final Map<String, String> alertPicks = new HashMap<>();
+	private final Map<String, String> alertErrors = new HashMap<>();
+
+	private static String ago(long time) {
+		long seconds = Math.max(0, Math.round((System.currentTimeMillis() - time) / 1000.0));
+		if (seconds < 120) return seconds + " s ago";
+		if (seconds < 7200) return Math.round(seconds / 60.0) + " min ago";
+		return java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ROOT).format(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(time),
+				java.time.ZoneId.systemDefault()));
+	}
+
+	private int values(int x, int y, int w) {
+		Values values = s.app.values();
+		values.looking();
+		Ui ui = s.ui;
+		ui.text("Item value tracker", x, y + px(18), 28, Weight.BOLD, TITLE);
+		y += px(42);
+		ui.text("Prices for one item in coins, before tax, straight from Hypixel.", x, y + px(10), 14, Weight.REGULAR, MUTED);
+		y += px(26);
+		List<String> tracked = List.copyOf(values.tracked());
+		if (!tracked.isEmpty()) {
+			String bazaar = "Bazaar: " + (values.bazaarAt() != null ? ago(values.bazaarAt()) : values.failed("bazaar") ? "" : "loading…")
+					+ (values.failed("bazaar") ? " Hypixel is not reachable, trying again" : "");
+			String auctions = "Auction House: " + (values.auctionsAt() != null ? ago(values.auctionsAt()) : values.failed("auctions") ? "" : "loading…")
+					+ (values.failed("auctions") ? " Hypixel is not reachable, trying again" : "");
+			boolean bad = values.failed("bazaar") || values.failed("auctions");
+			ui.text(ui.cut(bazaar + "  ·  " + auctions, w, 13, Weight.REGULAR), x, y + px(8), 13, Weight.REGULAR, bad ? 0xFFFF7474 : 0xFFC5C5CE);
+			y += px(22);
+		}
+		y += px(16);
+		if (tracked.isEmpty()) {
+			y = kit.card(x, y, w, top -> kit.small("No items yet. Open any item in the library and choose “Track value”.", x + px(20), top, w - px(40))) + px(16);
+		} else {
+			y = kit.grid(tracked.size(), 290, x, y, Math.min(w, Math.max(px(290), tracked.size() * px(298))), (i, cx, cy, cw) -> valueCard(values, tracked.get(i), cx, cy,
+					cw)) + px(16);
+		}
+		return kit.small("Hypixel publishes new Bazaar prices every 20 seconds and new Auction House prices every minute. “Sold for” covers the sales of the last 7 days that happened while the game was open. Auctions include upgraded and enchanted versions of an item.",
+				x, y, w);
+	}
+
+	private int valueCard(Values values, String id, int x, int y, int w) {
+		Library.Entry entry = s.library.get(id);
+		return kit.card(x, y, w, top -> {
+			Ui ui = s.ui;
+			int in = x + px(14);
+			int iw = w - px(28);
+			// The head: the item, which opens it, its rarity, and × to stop tracking.
+			int head = px(34);
+			Rectangle close = new Rectangle(x + w - px(14) - px(24), top + (head - px(24)) / 2, px(24), px(24));
+			if (s.overContent(close)) ui.round(close.x, close.y, close.width, close.height, px(6), HOVER);
+			ui.text("×", close.x + px(7), (int) close.getCenterY(), 16, Weight.BOLD, MUTED);
+			s.next.add(new Control("~untrack:" + id, close, () -> values.toggle(id)));
+			int textX = in;
+			int icon = entry == null || entry.icon() == null ? -1 : entry.icon();
+			if (icon >= 0) {
+				ui.icon(icon, in, top + (head - px(24)) / 2, px(24));
+				textX += px(32);
+			}
+			int tierW = 0;
+			if (entry != null && entry.tier() != null) {
+				String tier = entry.tier().replace('_', ' ');
+				tierW = ui.textWidth(tier, 10, Weight.BOLD) + px(12);
+				s.pill(tier, close.x - px(8) - tierW, top + head / 2, Ui.libraryTier(entry.tier()));
+			}
+			Rectangle name = new Rectangle(in, top, close.x - px(8) - tierW - in, head);
+			boolean over = s.overContent(name);
+			ui.text(ui.cut(entry == null ? id : entry.n(), name.width - (textX - in) - px(6), 15, Weight.BOLD), textX, top + head / 2, 15, Weight.BOLD, over ? ACCENT : TEXT);
+			s.next.add(new Control("~entry:" + id, name, () -> s.openEntry(id)));
+			int at = top + head + px(8);
+			ui.fill(in, at, iw, Math.max(1, px(1)), EDGE);
+			at += px(10);
+
+			Prices.Product product = values.bazaarPrice(id);
+			Prices.Range listed = values.auctionPrice(id);
+			Prices.Range sold = values.salePrice(id);
+			String bazaarNote = values.bazaarLoaded() ? (product == null ? "Not sold here" : "") : values.failed("bazaar") ? "Not reachable" : "Loading…";
+			String listedNote = values.auctionsLoaded() ? (listed == null ? "None listed" : Library.number(listed.count()) + " listed")
+					: values.failed("auctions") ? "Not reachable" : "Loading… " + (int) Math.floor(values.loading() * 100) + "%";
+			String soldNote = sold == null ? "No sale seen yet" : Library.number(sold.count()) + " sold";
+			at = valueGroup("Bazaar", bazaarNote, product == null ? List.of() : List.of(new String[] {"Insta-sell", Prices.coins(product.order())},
+					new String[] {"Sell offer", Prices.coins(product.offer())}, new String[] {"Insta-buy", Prices.coins(product.offer())},
+					new String[] {"Buy order", Prices.coins(product.order())}), in, at, iw);
+			at = valueGroup("Auction House · insta-buy", listedNote, listed == null ? List.of() : List.of(new String[] {"Lowest", Prices.coins(listed.low())},
+					new String[] {"Highest", Prices.coins(listed.high())}), in, at, iw);
+			at = valueGroup("Auction House · sold for", soldNote, sold == null ? List.of() : List.of(new String[] {"Lowest", Prices.coins(sold.low())},
+					new String[] {"Highest", Prices.coins(sold.high())}), in, at, iw);
+			return alertBox(values, id, in, at + px(4), iw);
+		});
+	}
+
+	private int valueGroup(String title, String note, List<String[]> rows, int x, int y, int w) {
+		Ui ui = s.ui;
+		int noteW = ui.textWidth(note, 12, Weight.REGULAR);
+		boolean fits = ui.textWidth(title, 13, Weight.BOLD) + px(8) + noteW <= w;
+		ui.text(ui.cut(title, w, 13, Weight.BOLD), x, y + px(10), 13, Weight.BOLD, TEXT);
+		// Where both do not fit in one line, the note goes under the title.
+		if (!fits) y += px(18);
+		ui.text(ui.cut(note, w, 12, Weight.REGULAR), fits ? x + w - noteW : x, y + px(10), 12, Weight.REGULAR, MUTED);
+		y += px(24);
+		for (String[] row : rows) {
+			ui.text(row[0], x, y + px(9), 13, Weight.REGULAR, 0xFFC5C5CE);
+			ui.text(row[1], x + w - ui.textWidth(row[1], 13, Weight.BOLD), y + px(9), 13, Weight.BOLD, COLORS.get("gold"));
+			y += px(21);
+		}
+		ui.fill(x, y + px(6), w, Math.max(1, px(1)), EDGE);
+		return y + px(14);
+	}
+
+	private int alertBox(Values values, String id, int x, int y, int w) {
+		Ui ui = s.ui;
+		Values.Alert alert = values.alert(id);
+		ui.text("Price alert", x, y + px(10), 13, Weight.BOLD, TEXT);
+		y += px(26);
+		List<String> names = new ArrayList<>(values.known(id));
+		if (alert != null && !names.contains(alert.price)) names.add(alert.price);
+		String picked = alertPicks.getOrDefault(id, alert == null ? null : alert.price);
+		if (picked == null || !names.contains(picked)) picked = names.isEmpty() ? null : names.getFirst();
+		String pick = picked;
+		if (!names.isEmpty()) {
+			List<Choice> choices = names.stream().map(n -> new Choice(n, Values.PRICES.get(n))).toList();
+			y = kit.select("alert:" + id, null, choices, pick, x, y, w, value -> alertPicks.put(id, value)) + px(8);
+			int setW = ui.textWidth("Set", 13, Weight.MEDIUM) + px(24);
+			String typed = alertDrafts.getOrDefault(id, alert == null ? "" : Prices.coins(alert.value));
+			kit.textBox("alert:" + id, "Value, like 1.5m", typed, x, y, w - setW - px(8), value -> {
+				alertDrafts.put(id, value);
+				alertErrors.remove(id);
+			});
+			kit.smallButton("~alertset:" + id, "Set", x + w - setW, y + px(2), false, () -> {
+				double amount = Prices.amount(alertDrafts.getOrDefault(id, typed));
+				if (!(amount > 0 && Double.isFinite(amount))) {
+					alertErrors.put(id, "Type an amount of coins, like 1500000, 1.5m or 900k");
+					return;
+				}
+				alertDrafts.put(id, Prices.coins(amount));
+				values.setAlert(id, pick, amount);
+			});
+			y += px(41) + px(8);
+		}
+		String line;
+		if (alertErrors.containsKey(id)) line = alertErrors.get(id);
+		else if (alert != null && alert.reachedAt != null) line = "Reached " + Prices.coins(alert.reachedValue) + " " + ago(alert.reachedAt) + ". Click Set to use it again.";
+		else if (alert != null) {
+			String target = Values.PRICES.get(alert.price).toLowerCase(Locale.ROOT) + " " + (alert.up == null ? "reaches" : alert.up ? "rises to" : "falls to") + " "
+					+ Prices.coins(alert.value);
+			line = "Pops up once when the " + target + ".";
+		} else line = names.isEmpty() ? "Waiting for prices…" : "Get a pop-up when the price hits your value.";
+		y = kit.small(line, x, y, w);
+		if (alert != null) {
+			Rectangle remove = kit.smallButton("~alertremove:" + id, "Remove alert", x, y + px(8), false, () -> {
+				alertDrafts.remove(id);
+				values.removeAlert(id);
+			});
+			y = remove.y + remove.height;
+		}
+		return y;
+	}
+
+	// ---- Overview ----
+
+	private String newTask = "";
+	private Task removed;
+	private int removedAt;
+	private long removedUntil;
+
+	private int home(int x, int y, int w) {
+		Election.fetch(300000);
+		Ui ui = s.ui;
+		ui.text("Overview", x, y + px(18), 28, Weight.BOLD, TITLE);
+		y += px(42);
+		ui.text("Your skills, pinned recipes and tasks in one place.", x, y + px(10), 14, Weight.REGULAR, MUTED);
+		y += px(36);
+		int gap = px(16);
+		boolean side = w >= px(900);
+		int sideW = side ? Math.max(px(300), Math.min(px(380), w / 3)) : w;
+		int mainW = side ? w - sideW - gap : w;
+		int top = y;
+		int at = kit.card(x, top, mainW, inside -> {
+			int in = x + px(20);
+			int after = kit.title("Skills & progression", in, inside);
+			List<String> keys = new ArrayList<>(s.guidePage.skills());
+			keys.addAll(s.guidePage.areas());
+			return kit.grid(keys.size(), 200, in, after, mainW - px(40), (i, cx, cy, cw) -> {
+				String key = keys.get(i);
+				return kit.linkTile("~guide:" + key, s.library.navIcon(s.guidePage.label(key)), s.guidePage.label(key), s.guidePage.level(key), cx, cy, cw,
+						() -> s.openGuide(key));
+			});
+		}) + gap;
+		at = s.pinnedCard(x, at, mainW);
+		int sideX = side ? x + mainW + gap : x;
+		int sideY = side ? top : at + gap;
+		sideY = kit.card(sideX, sideY, sideW, inside -> todo(sideX + px(20), inside, sideW - px(40))) + gap;
+		sideY = kit.card(sideX, sideY, sideW, inside -> mayor(sideX + px(20), inside, sideW - px(40)));
+		return Math.max(at, sideY);
+	}
+
+	private int todo(int x, int y, int w) {
+		Ui ui = s.ui;
+		List<Task> tasks = saved.tasks;
+		ui.text("To-do list", x, y + px(10), 16, Weight.BOLD, TEXT);
+		String count = tasks.stream().filter(t -> t.done).count() + " / " + tasks.size() + " done";
+		ui.text(count, x + w - ui.textWidth(count, 12, Weight.REGULAR), y + px(10), 12, Weight.REGULAR, MUTED);
+		y += px(30);
+		int plusW = px(40);
+		Runnable add = () -> {
+			String text = newTask.strip();
+			if (text.isEmpty()) return;
+			tasks.add(new Task(text));
+			newTask = "";
+			kit.clearText("task");
+			save();
+		};
+		kit.textBox("task", "Add a task…", newTask, x, y, w - plusW - px(8), value -> newTask = value, add, 280);
+		Rectangle plus = new Rectangle(x + w - plusW, y, plusW, px(41));
+		ui.round(plus.x, plus.y, plus.width, plus.height, px(9), s.overContent(plus) ? 0xFFFFA05C : ACCENT);
+		ui.text("+", plus.x + (plusW - ui.textWidth("+", 18, Weight.BOLD)) / 2, (int) plus.getCenterY(), 18, Weight.BOLD, 0xFF1B1209);
+		s.next.add(new Control("~task:add", plus, add));
+		y += px(41) + px(10);
+		for (int i = 0; i < tasks.size(); i++) {
+			Task task = tasks.get(i);
+			int index = i;
+			List<String> lines = ui.wrap(task.text, w - px(34) - px(78), 14, Weight.REGULAR);
+			int h = Math.max(px(36), lines.size() * px(20) + px(14));
+			int middle = y + h / 2;
+			s.checkbox(x + px(2), middle, task.done);
+			s.next.add(new Control("~task:check:" + i, new Rectangle(x, middle - px(12), px(24), px(24)), () -> {
+				task.done = !task.done;
+				save();
+			}));
+			int at = y + (h - lines.size() * px(20)) / 2;
+			for (String line : lines) {
+				ui.text(line, x + px(34), at + px(10), 14, Weight.REGULAR, task.done ? MUTED : TEXT);
+				at += px(20);
+			}
+			// Up, down and remove, like the desktop's grip and ×.
+			int bx = x + w - px(24);
+			taskButton("~task:remove:" + i, "×", bx, middle, () -> {
+				removed = tasks.remove(index);
+				removedAt = index;
+				removedUntil = System.currentTimeMillis() + 7000;
+				save();
+			});
+			if (i < tasks.size() - 1) taskButton("~task:down:" + i, "↓", bx - px(26), middle, () -> {
+				tasks.add(index + 1, tasks.remove(index));
+				save();
+			});
+			if (i > 0) taskButton("~task:up:" + i, "↑", bx - px(52), middle, () -> {
+				tasks.add(index - 1, tasks.remove(index));
+				save();
+			});
+			y += h;
+			ui.fill(x, y, w, Math.max(1, px(1)), 0xFF26262A);
+			y += Math.max(1, px(1));
+		}
+		if (removed != null && System.currentTimeMillis() < removedUntil) {
+			Rectangle undo = kit.smallButton("~task:undo", "Undo removal", x, y + px(8), false, () -> {
+				saved.tasks.add(Math.min(removedAt, saved.tasks.size()), removed);
+				removed = null;
+				save();
+			});
+			y = undo.y + undo.height;
+		}
+		return y;
+	}
+
+	private void taskButton(String name, String text, int x, int middle, Runnable action) {
+		Ui ui = s.ui;
+		Rectangle place = new Rectangle(x, middle - px(12), px(24), px(24));
+		if (s.overContent(place)) ui.round(place.x, place.y, place.width, place.height, px(6), HOVER);
+		ui.text(text, x + (px(24) - ui.textWidth(text, 14, Weight.BOLD)) / 2, middle, 14, Weight.BOLD, MUTED);
+		s.next.add(new Control(name, place, action));
+	}
+
+	private int mayor(int x, int y, int w) {
+		Ui ui = s.ui;
+		ui.text("Mayor & Minister", x, y + px(10), 16, Weight.BOLD, TEXT);
+		int refreshW = s.ui.textWidth("↻ Refresh", 13, Weight.MEDIUM) + px(24);
+		kit.smallButton("~mayor:refresh", "↻ Refresh", x + w - refreshW, y - px(8), false, () -> Election.fetch(0));
+		y += px(34);
+		Election.State state = Election.state();
+		if (state == null) {
+			return kit.small(Election.busy() ? "Fetching the election…" : Election.failed() ? "Hypixel is not reachable right now. Try Refresh later."
+					: "Fetching the election…", x, y, w);
+		}
+		y = kit.small((Election.busy() ? "Refreshing · " : Election.failed() ? "Refresh failed · " : "Last fetched · ") + TrailPage.date(state.updated()) + " · Hypixel API",
+				x, y, w) + px(10);
+		y = person("Active Mayor", state.mayor(), -1, x, y, w);
+		if (state.minister() != null) y = person("Active Minister", state.minister(), -1, x, y, w);
+		y += px(6);
+		ui.text("Next election & candidates", x, y + px(10), 14, Weight.BOLD, TEXT);
+		y += px(28);
+		if (state.candidates().isEmpty()) {
+			y = kit.small("No open election reported. Next mayor and minister are not yet known.", x, y, w);
+		} else {
+			long votes = state.candidates().stream().mapToLong(Election.Person::votes).sum();
+			for (int i = 0; i < state.candidates().size(); i++) {
+				Election.Person c = state.candidates().get(i);
+				String label = i == 0 && votes > 0 ? "Leading for Mayor" : i == 1 && votes > 0 ? "Leading for Minister" : "Candidate";
+				y = person(label, c, votes > 0 ? 100.0 * c.votes() / votes : -1, x, y, w);
+			}
+		}
+		long now = System.currentTimeMillis();
+		long term = TrailPage.events(now, null, true).stream().filter(e -> e.name().startsWith("Election / term")).mapToLong(TrailPage.Event::start).findFirst().orElse(0);
+		if (term > 0) y = kit.small("Estimated term change (Mayor & Minister): " + TrailPage.duration(term - now) + " · " + TrailPage.date(term)
+				+ " · next officeholders not confirmed until election closes.", x, y + px(4), w);
+		return kit.small("Vote leaders are projections, not confirmed winners. Updates every 5 minutes while this page is open.", x, y + px(6), w);
+	}
+
+	private int person(String title, Election.Person person, double share, int x, int y, int w) {
+		Ui ui = s.ui;
+		ui.text(title, x, y + px(8), 11, Weight.MEDIUM, MUTED);
+		ui.text(ui.cut(person.name(), w, 16, Weight.BOLD), x, y + px(28), 16, Weight.BOLD, TITLE);
+		y += px(42);
+		if (share >= 0) {
+			y = kit.small(String.format(Locale.ROOT, "%.1f%% of reported votes", share), x, y, w) + px(4);
+			bar(x, y, w, share / 100);
+			y += px(14);
+		}
+		for (Election.Perk perk : person.perks()) {
+			String name = perk.name() + (perk.minister() && !title.equals("Active Minister") ? " · Minister perk" : "");
+			ui.text(ui.cut(name, w, 13, Weight.BOLD), x, y + px(9), 13, Weight.BOLD, COLORS.get("gold"));
+			y = kit.small(perk.description(), x, y + px(20), w) + px(6);
+		}
+		return y + px(10);
+	}
+
 	static boolean has(String key) {
 		return KEYS.contains(key);
 	}
 
 	static String label(String key) {
-		return Objects.requireNonNull(new LinkedHashMap<>(Map.of("nucleus", "Nucleus Calculator", "kat", "Kat pet care", "museum", "Museum")).get(key));
+		return Objects.requireNonNull(new LinkedHashMap<>(Map.of("home", "Overview", "nucleus", "Nucleus Calculator", "kat", "Kat pet care", "museum", "Museum", "values", "Item value tracker")).get(key));
 	}
 }

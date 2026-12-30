@@ -56,7 +56,7 @@ final class TrailPage {
 	}
 
 	/** One event of the calendar. */
-	private record Event(String name, long start, long end) {
+	record Event(String name, long start, long end) {
 	}
 
 	/** The side menu's Trails, in the desktop's order. */
@@ -97,11 +97,6 @@ final class TrailPage {
 	private final Saved saved;
 	private final Trails.Have have;
 
-	// The election, fetched when the calendar is open.
-	private static volatile List<String> perks;
-	private static volatile long perksUpdated;
-	private static volatile long lastFetch;
-	private static volatile boolean fetching;
 
 	TrailPage(PlannerScreen screen, Kit kit) {
 		this.s = screen;
@@ -582,57 +577,20 @@ final class TrailPage {
 		return events;
 	}
 
-	private static String duration(long ms) {
+	static String duration(long ms) {
 		long m = Math.max(0, (long) Math.ceil(ms / 60000.0));
 		return m / 1440 + "d " + m % 1440 / 60 + "h " + m % 60 + "m";
 	}
 
-	private static String date(long t) {
+	static String date(long t) {
 		return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(Locale.getDefault())
 				.format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()));
 	}
 
-	/** Fetches the election from Hypixel, at most every ten minutes. */
-	private static void fetchElection() {
-		long now = System.currentTimeMillis();
-		if (fetching || now - lastFetch < 600000) return;
-		fetching = true;
-		lastFetch = now;
-		HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(7)).build();
-		HttpRequest request = HttpRequest.newBuilder(URI.create(ELECTION)).timeout(Duration.ofSeconds(7)).GET().build();
-		client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).whenComplete((response, error) -> {
-			try {
-				if (error == null && response.statusCode() == 200) {
-					JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
-					JsonObject mayor = root.getAsJsonObject("mayor");
-					List<String> found = new ArrayList<>();
-					names(mayor.getAsJsonArray("perks"), found);
-					JsonObject minister = mayor.getAsJsonObject("minister");
-					if (minister != null) {
-						names(minister.getAsJsonArray("perks"), found);
-						if (minister.has("perk")) names(JsonParser.parseString("[" + minister.get("perk") + "]").getAsJsonArray(), found);
-					}
-					perks = found;
-					perksUpdated = root.has("lastUpdated") ? root.get("lastUpdated").getAsLong() : System.currentTimeMillis();
-				}
-			} catch (RuntimeException ignored) {
-				// The calendar shows the mayor's events as unknown.
-			} finally {
-				fetching = false;
-			}
-		});
-	}
-
-	private static void names(JsonArray list, List<String> into) {
-		if (list == null) return;
-		for (JsonElement perk : list) {
-			if (!perk.isJsonObject() || !perk.getAsJsonObject().has("name")) continue;
-			into.add(perk.getAsJsonObject().get("name").getAsString().replaceAll("§.", "").toLowerCase(Locale.ROOT));
-		}
-	}
-
 	private int calendar(int x, int y, int w) {
-		fetchElection();
+		Election.fetch(600000);
+		List<String> perks = Election.perks();
+		long perksUpdated = Election.state() == null ? 0 : Election.state().updated();
 		y = hero("Events", s.library.navIcon("Event Calendar"), "Event Calendar", x, y, w);
 		y = kit.small("Local real-world time · scheduled estimates. Server exceptions and unannounced events may differ. Mayor events require a recent online election update.",
 				x, y, w) + px(14);
@@ -640,17 +598,22 @@ final class TrailPage {
 		boolean stale = perks == null || now - perksUpdated > 600000 + 600000;
 		List<Event> events = events(now, perks, stale);
 		Ui ui = s.ui;
-		for (Event e : events) {
-			int h = px(62);
+		y = kit.grid(events.size(), 240, x, y, w, (i, cx, cy, cw) -> {
+			Event e = events.get(i);
 			boolean active = e.start <= now && now < e.end;
-			ui.box(x, y, w, h, px(10), active ? 0xFF231C17 : CARD, active ? 0xFF6A4220 : EDGE);
-			ui.text(e.name, x + px(16), y + px(20), 14, Weight.BOLD, TEXT);
 			String when = (active ? "Active · ends in " + duration(e.end - now) : "Starts in " + duration(e.start - now)) + " · " + date(e.start)
 					+ (e.end - e.start > 1 ? " → " + date(e.end) : "");
-			ui.text(ui.cut(when, w - px(32), 13, Weight.REGULAR), x + px(16), y + px(42), 13, Weight.REGULAR, active ? COUNT : MUTED);
-			y += h + px(8);
-		}
-		y += px(4);
+			List<String> lines = ui.wrap(when, cw - px(32), 12, Weight.REGULAR);
+			int h = px(40) + Math.min(3, lines.size()) * px(17) + px(10);
+			ui.box(cx, cy, cw, h, px(10), active ? 0xFF231C17 : CARD, active ? 0xFF6A4220 : EDGE);
+			ui.text(ui.cut(e.name, cw - px(32), 14, Weight.BOLD), cx + px(16), cy + px(22), 14, Weight.BOLD, TEXT);
+			int at = cy + px(40);
+			for (String line : lines.subList(0, Math.min(3, lines.size()))) {
+				ui.text(line, cx + px(16), at + px(8), 12, Weight.REGULAR, active ? COUNT : MUTED);
+				at += px(17);
+			}
+			return cy + h;
+		}) + px(16);
 		return kit.small(stale ? "Mayor-event status unavailable or stale. Random and special-year events require the linked live calendar."
 				: "Mayor-event list based on active perks. Random and special-year events require the linked live calendar.", x, y, w);
 	}

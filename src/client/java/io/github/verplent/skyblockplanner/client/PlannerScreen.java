@@ -486,11 +486,14 @@ public final class PlannerScreen extends Screen {
 		int top = y;
 		y -= (int) sideScroll;
 		String pins = app.pins().isEmpty() ? "" : " (" + app.pins().size() + ")";
+		y = extraEntry("home", x, y, w);
 		y = navEntry("library", "Item library", "Item library", page == Page.LIBRARY || page == Page.DETAIL || page == Page.ITEM, () -> show(Page.LIBRARY), x, y, w);
 		y = navEntry("pinned", "Pinned", "Pinned" + pins, page == Page.PINNED, () -> show(Page.PINNED), x, y, w);
+		y = navEntry("calendar", "Event calendar", "Event calendar", page == Page.TRAIL && "calendar".equals(trail), () -> openTrail("calendar"), x, y, w);
 		y = navEntry("player", "Player inspector", "Player inspector", page == Page.PLAYER, () -> show(Page.PLAYER), x, y, w);
 		y = extraEntry("museum", x, y, w);
 		y = extraEntry("kat", x, y, w);
+		y = extraEntry("values", x, y, w);
 		y = navHeading("Mining tools", x, y);
 		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
 		y = extraEntry("nucleus", x, y, w);
@@ -898,7 +901,11 @@ public final class PlannerScreen extends Screen {
 		int after = end + ui.px(16);
 		if (!found.tag().isEmpty()) after = ui.text(found.tag(), after, middle, 10, Weight.BOLD, Ui.libraryTier(found.tier())) + ui.px(16);
 		boolean saved = app.isSaved(found.id());
-		button("~save", saved ? "◆  Saved" : "◇  Save item", after, middle, false, false, () -> app.setSaved(found.id(), !saved));
+		Rectangle save = button("~save", saved ? "◆  Saved" : "◇  Save item", after, middle, false, false, () -> app.setSaved(found.id(), !saved));
+		if (!"MOB".equals(found.cat()) && !"NPC".equals(found.cat())) {
+			boolean tracked = app.values().isTracked(found.id());
+			button("~track", tracked ? "✓ Value tracked" : "Track value", save.x + save.width + ui.px(8), middle, false, false, () -> app.values().toggle(found.id()));
+		}
 		y += ui.px(50) + ui.px(24);
 
 		int gap = ui.px(16);
@@ -1472,9 +1479,23 @@ public final class PlannerScreen extends Screen {
 		boolean on = overlays.on(Overlays.Kind.PINS);
 		button("~pins-overlay", on ? "Shown while playing" : "Hidden while playing", x + w, y + ui.px(25), false, true, () -> overlays.on(Overlays.Kind.PINS, !on));
 		y += ui.px(50) + ui.px(24);
+		y = pinnedCard(x, y, w);
+		List<String> saved = app.saved();
+		if (!saved.isEmpty()) {
+			y += ui.px(16);
+			y = card(x, y, w, top -> {
+				cardTitle("Saved from the library", x + ui.px(20), top);
+				return entryGrid(saved, x + ui.px(20), top + ui.px(36), w - ui.px(40));
+			});
+		}
+		return y;
+	}
+
+	/** The card of the pinned recipes, with their progress. Also on the Overview. */
+	int pinnedCard(int x, int y, int w) {
 		List<String> pins = app.pins();
 		List<Materials.Plan> plans = Materials.planAll(data, pins, owned());
-		y = card(x, y, w, top -> {
+		return card(x, y, w, top -> {
 			int left = x + ui.px(20);
 			int inner = w - ui.px(40);
 			cardTitle("Pinned recipes", left, top);
@@ -1496,15 +1517,6 @@ public final class PlannerScreen extends Screen {
 			ui.text("Pins and progress are saved locally, and shared with the desktop planner on this computer.", left, at + ui.px(8), 12, Weight.REGULAR, MUTED);
 			return at + ui.px(18);
 		});
-		List<String> saved = app.saved();
-		if (!saved.isEmpty()) {
-			y += ui.px(16);
-			y = card(x, y, w, top -> {
-				cardTitle("Saved from the library", x + ui.px(20), top);
-				return entryGrid(saved, x + ui.px(20), top + ui.px(36), w - ui.px(40));
-			});
-		}
-		return y;
 	}
 
 	/** A number with a word after it, like 3 pinned, that ends at the right. Returns where it starts. */

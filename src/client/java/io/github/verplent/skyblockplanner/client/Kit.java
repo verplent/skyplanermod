@@ -290,9 +290,22 @@ final class Kit {
 
 	/** A box to type text in, with grey text while it is empty. Returns where it ends. */
 	int textBox(String key, String placeholder, String value, int x, int y, int w, Consumer<String> change) {
+		return textBox(key, placeholder, value, x, y, w, change, null, 60);
+	}
+
+	/** Empties a text box, also while someone types in it. */
+	void clearText(String key) {
+		TextBox box = texts.get(key);
+		if (box != null) box.text.setLength(0);
+	}
+
+	/** A text box that does something on Enter, and holds up to max characters. */
+	int textBox(String key, String placeholder, String value, int x, int y, int w, Consumer<String> change, Runnable enter, int max) {
 		Ui ui = s.ui;
 		TextBox box = texts.computeIfAbsent(key, TextBox::new);
 		box.change = change;
+		box.onEnter = enter;
+		box.max = max;
 		if (s.field != box) {
 			box.text.setLength(0);
 			box.text.append(value == null ? "" : value);
@@ -565,6 +578,8 @@ final class Kit {
 		final String key;
 		final StringBuilder text = new StringBuilder();
 		Consumer<String> change;
+		Runnable onEnter;
+		int max = 60;
 
 		TextBox(String key) {
 			this.key = key;
@@ -577,7 +592,7 @@ final class Kit {
 
 		@Override
 		public void text(String value) {
-			String kept = value.length() > 60 ? value.substring(0, 60) : value;
+			String kept = value.length() > max ? value.substring(0, max) : value;
 			text.setLength(0);
 			text.append(kept);
 			if (change != null) change.accept(kept);
@@ -585,6 +600,10 @@ final class Kit {
 
 		@Override
 		public void enter() {
+			if (onEnter != null) {
+				onEnter.run();
+				return;
+			}
 			s.field = null;
 		}
 	}

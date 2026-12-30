@@ -120,10 +120,12 @@ server.listen(0, '127.0.0.1', async () => {
   const trailIcons = await page.evaluate(TRAIL_ICONS);
   const nucleus = await page.evaluate(NUCLEUS);
   const pages = await page.evaluate(PAGES);
+  const shards = await page.evaluate(() => Object.fromEntries(GUIDES_DB.shards.attributes.map((s) => [s.internalName, s.bazaarName])));
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'trails.json'), JSON.stringify(trails));
   fs.writeFileSync(path.join(out, 'nucleus.json'), JSON.stringify(nucleus));
   fs.writeFileSync(path.join(out, 'pages.json'), JSON.stringify(pages));
+  fs.writeFileSync(path.join(out, 'shards.json'), JSON.stringify(shards));
   fs.writeFileSync(path.join(out, 'trails-extra.json'), JSON.stringify(trailsExtra));
   fs.writeFileSync(path.join(out, 'trail-icons.json'), JSON.stringify(trailIcons));
   fs.writeFileSync(path.join(out, 'guides.json'), JSON.stringify(guides));

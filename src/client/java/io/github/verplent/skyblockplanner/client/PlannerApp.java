@@ -45,6 +45,7 @@ public final class PlannerApp {
 	private final Settings settings;
 	private final Overlays overlays;
 	private final Timer timer;
+	private Values values;
 	private final List<Note> notes = new ArrayList<>();
 	private String search = "";
 	/** When the file shared with the desktop planner was last seen to change. */
@@ -73,6 +74,7 @@ public final class PlannerApp {
 	/** Called every tick. */
 	void tick() {
 		timer.tick();
+		values().tick();
 		long now = System.currentTimeMillis();
 		notes.removeIf(note -> note.until <= now);
 	}
@@ -89,6 +91,12 @@ public final class PlannerApp {
 
 	Timer timer() {
 		return timer;
+	}
+
+	/** The item value tracker. Made when first needed, because it needs the library. */
+	Values values() {
+		if (values == null) values = new Values(this, PlannerClient.library());
+		return values;
 	}
 
 	void save(String name, Object value) {

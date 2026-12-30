@@ -141,6 +141,31 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	/** The pages of the skills, bosses and areas, with their planners, checklists and tables. */
 	private void extraPages() {
+		// The Overview: skills, pins, the to-do list and the election.
+		context.runOnClient(client -> screen().extraPage.saved().tasks.clear());
+		clickPlanner("nav:home");
+		check(context.computeOnClient(client -> screen().controlNames().contains("~guide:MINING")), "The Overview has no skills");
+		clickPlanner("text:task");
+		context.getInput().typeChars("Buy a drill");
+		press(InputConstants.KEY_RETURN);
+		context.getInput().typeChars("Max HOTM");
+		press(InputConstants.KEY_RETURN);
+		check(context.computeOnClient(client -> screen().extraPage.saved().tasks.size() == 2 && screen().extraPage.saved().tasks.get(1).text.equals("Max HOTM")),
+				"The tasks were not added: " + context.computeOnClient(client -> screen().extraPage.saved().tasks.stream().map(t -> t.text).toList()));
+		clickPlanner("task:check:0");
+		clickPlanner("task:down:0");
+		check(context.computeOnClient(client -> screen().extraPage.saved().tasks.get(1).text.equals("Buy a drill") && screen().extraPage.saved().tasks.get(1).done),
+				"The task did not move down");
+		clickPlanner("task:remove:1");
+		clickPlanner("task:undo");
+		check(context.computeOnClient(client -> screen().extraPage.saved().tasks.size()) == 2, "The task did not come back");
+		for (int i = 0; i < 20 && context.computeOnClient(client -> Election.state() == null); i++) context.waitTicks(10);
+		settle();
+		context.takeScreenshot("overview");
+		context.runOnClient(client -> screen().extraPage.saved().tasks.clear());
+		clickPlanner("nav:calendar");
+		check(context.computeOnClient(client -> screen().page() == PlannerScreen.Page.TRAIL && "calendar".equals(screen().trail())), "The calendar did not open");
+
 		// The Nucleus Calculator gives the desktop's numbers.
 		clickPlanner("nav:nucleus");
 		check(screen().page() == PlannerScreen.Page.EXTRA && "nucleus".equals(context.computeOnClient(client -> screen().extra())), "The calculator did not open");
@@ -186,6 +211,30 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		settle();
 		context.takeScreenshot("museum");
 		clickPlanner("donated:" + first);
+
+		// An item's value can be tracked from its page, and the tracker shows it with Hypixel's prices.
+		context.runOnClient(client -> {
+			for (String id : java.util.List.copyOf(screen().app.values().tracked())) screen().app.values().toggle(id);
+			screen().openEntry("MITHRIL_ORE");
+		});
+		clickPlanner("track");
+		check(context.computeOnClient(client -> screen().app.values().isTracked("MITHRIL_ORE")), "Mithril was not tracked");
+		clickPlanner("nav:values");
+		check(context.computeOnClient(client -> screen().controlNames().contains("~untrack:MITHRIL_ORE")), "The tracker does not show Mithril");
+		// Prices come from Hypixel, if it can be reached from here. The test does not need them.
+		for (int i = 0; i < 30 && !context.computeOnClient(client -> screen().app.values().bazaarLoaded()); i++) context.waitTicks(20);
+		settle();
+		context.takeScreenshot("values");
+		clickPlanner("text:alert:MITHRIL_ORE");
+		context.getInput().typeChars("2k");
+		press(InputConstants.KEY_RETURN);
+		if (context.computeOnClient(client -> screen().controlNames().contains("~alertset:MITHRIL_ORE"))) {
+			clickPlanner("alertset:MITHRIL_ORE");
+			check(context.computeOnClient(client -> screen().app.values().alert("MITHRIL_ORE") != null), "The alert was not set");
+			clickPlanner("alertremove:MITHRIL_ORE");
+		}
+		clickPlanner("untrack:MITHRIL_ORE");
+		check(!context.computeOnClient(client -> screen().app.values().isTracked("MITHRIL_ORE")), "Mithril is still tracked");
 	}
 
 	private void trailPages() {

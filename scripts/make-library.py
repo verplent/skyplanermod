@@ -83,14 +83,26 @@ def entry(item_id, item):
 
 entries = [entry(item['id'], item) for item in library['order']]
 others = [entry(item_id, item) for item_id, item in library['extra'].items()]
-nav = {label: icon(source) for label, source in library['nav']}
+by_name = {item['n']: item.get('icon') for item in library['order']}
+
+
+def local(source):
+    """A picture of the wiki, like the Nucleus Calculator's Divan's Alloy, is the library's picture of that item."""
+    if not source or not source.startswith('http'):
+        return source
+    name = urllib.parse.unquote(source.split('?')[0].rsplit('/', 1)[-1])
+    name = re.sub(r'^\d+px-|_\(v\d+\)|\.png$', '', name).replace('_', ' ')
+    return by_name.get(name, source)
+
+
+nav = {label: icon(local(source)) for label, source in library['nav']}
 
 # The trails of the Mining page, its accessories, attributes and mobs. Their pictures join the sheet, the trails'
 # own pictures the side menu's.
 trails = json.loads((read / 'trails.json').read_text('utf-8'))
 trails.update(json.loads((read / 'trails-extra.json').read_text('utf-8')))
 for label, source in json.loads((read / 'trail-icons.json').read_text('utf-8')).items():
-    nav.setdefault(label, icon(source))
+    nav.setdefault(label, icon(local(source)))
 trails['icons'] = {name: icon(source) for name, source in trails['icons'].items()}
 for mob in trails['mobs']:
     mob['icon'] = icon(mob.pop('icon'))
@@ -108,7 +120,8 @@ nucleus['icons'] = {name: icon(source) for name, source in nucleus['icons'].item
 lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in entries]
 other_lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in others]
 (data / 'library.json').write_text('{"format":1,\n"logo":' + str(icon(library['logo'])) + ',\n"nav":' + json.dumps(nav, ensure_ascii=False, separators=(',', ':'))
-                                   + ',\n"alias":' + json.dumps(library['alias'], separators=(',', ':')) + ',\n"items":[\n'
+                                   + ',\n"alias":' + json.dumps(library['alias'], separators=(',', ':'))
+                                   + ',\n"shards":' + json.dumps(json.loads((read / 'shards.json').read_text('utf-8')), separators=(',', ':')) + ',\n"items":[\n'
                                    + ',\n'.join(lines) + '\n],\n"others":[\n' + ',\n'.join(other_lines) + '\n]}\n', 'utf-8')
 items_file['format'] = 3
 lines = [f'{json.dumps(name)}:{json.dumps(item, separators=(",", ":"))}' for name, item in items_file['items'].items()]
