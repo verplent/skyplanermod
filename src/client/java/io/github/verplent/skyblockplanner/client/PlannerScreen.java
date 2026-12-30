@@ -33,7 +33,8 @@ import net.minecraft.network.chat.Component;
  */
 public final class PlannerScreen extends Screen {
 	enum Page {
-		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), SETTINGS("Settings");
+		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), GUIDE("Guide"),
+		SETTINGS("Settings");
 
 		final String title;
 
@@ -152,6 +153,13 @@ public final class PlannerScreen extends Screen {
 	Runnable late;
 	final HotmPage hotm;
 	final PlayerPage players;
+	final Kit kit;
+	final GuidePage guidePage;
+	/** The page of a skill, a boss or an area on the GUIDE page, like FARMING. */
+	private String guide;
+	private double sideScroll;
+	private int sideMax;
+	private Rectangle sideList = new Rectangle();
 
 	PlannerScreen(PlannerApp app) {
 		super(Component.literal("SkyBlock Planner"));
@@ -160,6 +168,8 @@ public final class PlannerScreen extends Screen {
 		this.library = PlannerClient.library();
 		this.hotm = new HotmPage(this);
 		this.players = new PlayerPage(this);
+		this.kit = new Kit(this);
+		this.guidePage = new GuidePage(this, kit);
 		String search = app.takeSearch();
 		if (!search.isEmpty()) setQuery(search);
 		else updateResults();
@@ -224,7 +234,7 @@ public final class PlannerScreen extends Screen {
 	// ---- What is shown ----
 
 	private Route route() {
-		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : null);
+		return new Route(page, page == Page.ITEM ? item : page == Page.DETAIL ? entry : page == Page.GUIDE ? guide : null);
 	}
 
 	private void go(Route to) {
@@ -241,6 +251,8 @@ public final class PlannerScreen extends Screen {
 			recipe = 0;
 		} else if (to.page == Page.DETAIL) {
 			entry = to.key;
+		} else if (to.page == Page.GUIDE) {
+			guide = to.key;
 		}
 		scroll = 0;
 		choosing = null;
@@ -248,6 +260,7 @@ public final class PlannerScreen extends Screen {
 		allSelected = false;
 		field = to.page == Page.PLAYER ? players.field() : null;
 		hotm.leave();
+		kit.leave();
 	}
 
 	void show(Page next) {
@@ -260,6 +273,23 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** The details of an item of the library. */
+	/** The page of a skill, a boss or an area, or the data credits. */
+	void openGuide(String key) {
+		go(new Route(Page.GUIDE, key));
+	}
+
+	/** What a shortcut of the Mining page opens, or null while the page is not in the mod. */
+	Runnable shortcut(String key) {
+		return switch (key) {
+			case "hotm" -> () -> show(Page.HOTM);
+			default -> null;
+		};
+	}
+
+	String guide() {
+		return guide;
+	}
+
 	void openEntry(String id) {
 		Library.Entry found = library.get(id);
 		if (found != null) go(new Route(Page.DETAIL, found.id()));
@@ -331,6 +361,7 @@ public final class PlannerScreen extends Screen {
 			case PINNED -> drawPinned(left, top, width);
 			case PLAYER -> players.draw(left, top, width);
 			case HOTM -> hotm.draw(left, top, width);
+			case GUIDE -> guidePage.draw(guide, left, top, width);
 			case SETTINGS -> drawSettings(left, top, width);
 		};
 		ui.endScissor();
@@ -405,19 +436,49 @@ public final class PlannerScreen extends Screen {
 		ui.text("by verplent", textX, y + ui.px(29), 12, Weight.REGULAR, MUTED);
 		y += ui.px(56);
 
+		// The entries scroll under the logo when they do not fit.
+		sideList = new Rectangle(window.x, y, side, window.y + window.height - y - ui.px(8));
+		ui.scissor(sideList.x, sideList.y, sideList.width, sideList.height);
+		List<Control> before = next;
+		next = new ArrayList<>();
+		int top = y;
+		y -= (int) sideScroll;
 		String pins = app.pins().isEmpty() ? "" : " (" + app.pins().size() + ")";
 		y = navEntry("library", "Item library", "Item library", page == Page.LIBRARY || page == Page.DETAIL || page == Page.ITEM, () -> show(Page.LIBRARY), x, y, w);
 		y = navEntry("pinned", "Pinned", "Pinned" + pins, page == Page.PINNED, () -> show(Page.PINNED), x, y, w);
 		y = navEntry("player", "Player inspector", "Player inspector", page == Page.PLAYER, () -> show(Page.PLAYER), x, y, w);
-		y += ui.px(14);
-		ui.text("Mining tools", x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
-		y += ui.px(26);
+		y = navHeading("Mining tools", x, y);
 		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
-		y += ui.px(14);
-		ui.text("In the game", x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
-		y += ui.px(26);
+		y = navHeading("In the game", x, y);
 		y = navEntry("timer", "Event calendar", "Timer: " + (app.timer().open() ? "on" : "off"), false, () -> app.timer().toggleOpen(), x, y, w);
-		navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
+		y = navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
+		y = navHeading("Skills", x, y);
+		for (String key : guidePage.skills()) y = guideEntry(key, x, y, w);
+		y = navHeading("Bosses & areas", x, y);
+		for (String key : guidePage.areas()) y = guideEntry(key, x, y, w);
+		y = navHeading("About", x, y);
+		y = guideEntry("sources", x, y, w);
+		ui.endScissor();
+		sideMax = Math.max(0, y + (int) sideScroll - top - sideList.height);
+		sideScroll = Math.clamp(sideScroll, 0, sideMax);
+		for (Control control : next) if (sideList.intersects(control.place)) before.add(new Control(control.name, control.place.intersection(sideList), control.action));
+		next = before;
+		if (sideMax > 0) {
+			int track = sideList.height - ui.px(8);
+			int thumb = Math.max(ui.px(30), track * sideList.height / (sideList.height + sideMax));
+			ui.round(window.x + side - ui.px(8), sideList.y + ui.px(4) + (int) ((track - thumb) * sideScroll / sideMax), ui.px(4), thumb, ui.px(2), 0x40FFFFFF);
+		}
+	}
+
+	private int navHeading(String text, int x, int y) {
+		y += ui.px(14);
+		ui.text(text, x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
+		return y + ui.px(26);
+	}
+
+	private int guideEntry(String key, int x, int y, int w) {
+		String label = guidePage.label(key);
+		return navEntry("guide:" + key, label, label, page == Page.GUIDE && key.equals(guide), () -> openGuide(key), x, y, w);
 	}
 
 	private int navEntry(String name, String icon, String text, boolean selected, Runnable action, int x, int y, int w) {
@@ -562,12 +623,16 @@ public final class PlannerScreen extends Screen {
 	/** A card of the desktop planner. The inside is measured first, so that the background can go behind it. */
 	int card(int x, int y, int w, Body body) {
 		int pad = ui.px(20);
+		// A card in a card that is being measured is only measured.
+		if (ui.dry) return body.draw(y + pad) + pad;
 		List<Control> real = next;
 		ui.dry = true;
 		next = new ArrayList<>();
 		int bottom = body.draw(y + pad);
 		ui.dry = false;
 		next = real;
+		// Far out of sight, only the place counts.
+		if (y > content.y + content.height + ui.px(200) || bottom + pad < content.y - ui.px(200)) return bottom + pad;
 		ui.box(x, y, w, bottom - y + pad, ui.px(12), CARD, EDGE);
 		return body.draw(y + pad) + pad;
 	}
@@ -672,7 +737,7 @@ public final class PlannerScreen extends Screen {
 		return grid(entries, entries.stream().map(Library.Entry::n).toList(), x, y, w);
 	}
 
-	private int entryGrid(List<String> ids, int x, int y, int w) {
+	int entryGrid(List<String> ids, int x, int y, int w) {
 		List<Library.Entry> entries = new ArrayList<>();
 		for (String id : ids) {
 			Library.Entry found = library.get(id);
@@ -1581,9 +1646,11 @@ public final class PlannerScreen extends Screen {
 				choosing = null;
 				return true;
 			}
+			if (field instanceof Kit.Box && !control.name.startsWith("~number:")) field = null;
 			control.action.run();
 			return true;
 		}
+		if (field instanceof Kit.Box) field = null;
 		if (choosing != null) {
 			choosing = null;
 			return true;
@@ -1637,7 +1704,12 @@ public final class PlannerScreen extends Screen {
 			choiceScroll = Math.max(0, choiceScroll - amount * Ui.measuring().px(60));
 			return true;
 		}
+		if (kit.scrollChoices(amount)) return true;
 		if (pageChoicesOpen()) return true;
+		if (sideList.contains(pixelsX(x), pixelsY(y))) {
+			sideScroll = Math.clamp(sideScroll - amount * Ui.measuring().px(64), 0, sideMax);
+			return true;
+		}
 		scroll = Math.clamp(scroll - amount * Ui.measuring().px(64), 0, maxScroll);
 		return true;
 	}
@@ -1729,12 +1801,13 @@ public final class PlannerScreen extends Screen {
 
 	/** Whether a page has a list of choices open, like the HOTM presets or the player's profiles. */
 	private boolean pageChoicesOpen() {
-		return hotm.choicesOpen() || players.choicesOpen();
+		return hotm.choicesOpen() || players.choicesOpen() || kit.choicesOpen();
 	}
 
 	private void closePageChoices() {
 		hotm.closeChoices();
 		players.closeChoices();
+		kit.closeChoices();
 	}
 
 	/** What the box that takes the letters holds. */

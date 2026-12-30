@@ -3,6 +3,7 @@ package io.github.verplent.skyblockplanner.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import io.github.verplent.skyblockplanner.Guides;
 import io.github.verplent.skyblockplanner.Hotm;
 import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.LoaderSwap;
@@ -33,6 +34,7 @@ public final class PlannerClient implements ClientModInitializer {
 	private static Library library;
 	private static Hotm hotm;
 	private static PlayerData playerData;
+	private static Guides guides;
 	private static Players players;
 	private static PlannerApp app;
 	private static PinHud hud;
@@ -47,6 +49,7 @@ public final class PlannerClient implements ClientModInitializer {
 		library = Library.load();
 		hotm = Hotm.load();
 		playerData = PlayerData.load();
+		guides = Guides.load();
 		players = new Players();
 		try {
 			app = new PlannerApp(FabricLoader.getInstance().getConfigDir().resolve(ID));
@@ -114,6 +117,10 @@ public final class PlannerClient implements ClientModInitializer {
 
 	static Hotm hotm() {
 		return hotm;
+	}
+
+	static Guides guides() {
+		return guides;
 	}
 
 	static PlayerData playerData() {

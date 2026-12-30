@@ -84,6 +84,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			pinned();
 			hotmCalculator();
 			playerInspector();
+			guidePages();
 			scrolling();
 			timerAndPopups();
 			sizes();
@@ -134,6 +135,95 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			settle();
 			context.takeScreenshot("page-" + page);
 		}
+	}
+
+	/** The pages of the skills, bosses and areas, with their planners, checklists and tables. */
+	private void guidePages() {
+		List<String> pages = context.computeOnClient(client -> PlannerClient.guides().pages());
+		check(pages.size() == 15, "There are " + pages.size() + " guide pages");
+		for (String key : pages) {
+			clickPlanner("nav:guide:" + key);
+			check(screen().page() == PlannerScreen.Page.GUIDE && key.equals(context.computeOnClient(client -> screen().guide())), key + " did not open");
+		}
+
+		// The level planner keeps what is typed and counts the XP that is left.
+		clickPlanner("nav:guide:FARMING");
+		settle();
+		context.takeScreenshot("guide-farming");
+		clickPlanner("number:lv:FARMING");
+		context.getInput().typeChars("12");
+		clickPlanner("number:rate:FARMING");
+		context.getInput().typeChars("4");
+		press(InputConstants.KEY_RETURN);
+		GuidePage.Progress farming = context.computeOnClient(client -> screen().guidePage.saved().progress.get("FARMING"));
+		check(farming.lv == 12 && farming.rate == 4 && farming.goal == 60, "The level planner did not keep the numbers: " + farming.lv + " " + farming.rate);
+		reveal("~fold:levels:FARMING");
+		clickPlanner("fold:levels:FARMING");
+		settle();
+		context.takeScreenshot("guide-farming-levels");
+		reveal("~fold:col:WHEAT");
+		clickPlanner("fold:col:WHEAT");
+		reveal("~number:collectionWHEAT");
+		clickPlanner("number:collectionWHEAT");
+		context.getInput().typeChars("120");
+		press(InputConstants.KEY_RETURN);
+		check(context.computeOnClient(client -> screen().guidePage.saved().counts.get("collectionWHEAT")) == 120, "The collection was not kept");
+		settle();
+		context.takeScreenshot("guide-collection");
+
+		// The Catacombs choose the class and count the floors.
+		clickPlanner("nav:guide:CATACOMBS");
+		reveal("~select:track:CATACOMBS");
+		clickPlanner("select:track:CATACOMBS");
+		settle();
+		context.takeScreenshot("guide-catacombs-tracks");
+		clickPlanner("choice:Mage");
+		check("Mage".equals(context.computeOnClient(client -> screen().guidePage.saved().choices.get("CATACOMBS"))), "The class was not chosen");
+		reveal("~fold:floors:Normal");
+		clickPlanner("fold:floors:Normal");
+		reveal("~check:floorF7");
+		clickPlanner("check:floorF7");
+		check(context.computeOnClient(client -> screen().guidePage.saved().checks.get("floorF7")), "The floor was not ticked");
+		settle();
+		context.takeScreenshot("guide-catacombs");
+
+		// The Slayer planner counts bosses of the chosen tier.
+		clickPlanner("nav:guide:SLAYER");
+		settle();
+		context.takeScreenshot("guide-slayer");
+
+		// The Rift has a checklist instead.
+		clickPlanner("nav:guide:RIFT");
+		String area = context.computeOnClient(client -> PlannerClient.guides().rift().keySet().iterator().next());
+		String task = context.computeOnClient(client -> PlannerClient.guides().rift().get(area).getFirst().id());
+		reveal("~fold:rift:" + area);
+		clickPlanner("fold:rift:" + area);
+		reveal("~check:rift" + task);
+		clickPlanner("check:rift" + task);
+		check(context.computeOnClient(client -> screen().guidePage.saved().checks.get("rift" + task)), "The Rift task was not ticked");
+		settle();
+		context.takeScreenshot("guide-rift");
+
+		// Hunting has the attribute shards, Mining the recipes and shortcuts, Data & credits every table.
+		clickPlanner("nav:guide:HUNTING");
+		reveal("~select:shard");
+		clickPlanner("select:shard");
+		clickPlanner("choice:3");
+		check("3".equals(context.computeOnClient(client -> screen().guidePage.saved().choices.get("shard"))), "The shard was not chosen");
+		settle();
+		context.takeScreenshot("guide-hunting");
+		clickPlanner("nav:guide:MINING");
+		settle();
+		context.takeScreenshot("guide-mining");
+		reveal("~quick:hotm");
+		clickPlanner("quick:hotm");
+		check(screen().page() == PlannerScreen.Page.HOTM, "The HOTM shortcut did not open the calculator");
+		clickPlanner("nav:guide:sources");
+		reveal("~fold:credits:Garden");
+		clickPlanner("fold:credits:Garden");
+		settle();
+		context.takeScreenshot("guide-credits");
+		clickPlanner("nav:library");
 	}
 
 	private Map<String, Integer> tree() {
@@ -726,6 +816,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	}
 
 	private int[] middleOf(String control) {
+		if (control.startsWith("nav:")) revealSide(control);
 		context.waitTicks(1); // The controls are where the last picture had them.
 		int[] at = context.computeOnClient(client -> screen().middle(control));
 		check(at != null, "There is no " + control + " on the screen: " + screen().controlNames());
@@ -743,6 +834,24 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			context.waitTicks(1);
 		}
 		check(screen().controlNames().contains(control), "There is no " + control + " on the page: " + screen().controlNames());
+	}
+
+	/** Scrolls the side menu until its entry can be seen. */
+	private void revealSide(String control) {
+		context.waitTicks(1);
+		if (context.computeOnClient(client -> screen().controlNames().contains(control))) return;
+		// Left of the back button is the side menu.
+		int[] back = context.computeOnClient(client -> screen().middle("back"));
+		context.getInput().setCursorPos(back[0] - 120, back[1] + 300);
+		context.waitTicks(2);
+		for (int i = 0; i < 60 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
+			context.getInput().scroll(1);
+			context.waitTicks(1);
+		}
+		for (int i = 0; i < 60 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
+			context.getInput().scroll(-1);
+			context.waitTicks(1);
+		}
 	}
 
 	/** A real click in the middle of a control of the planner. */

@@ -24,6 +24,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **Pin** an item to keep its missing materials on the Pinned page and over the game.
 - **The Player inspector** shows any player's skills, Slayers, dungeons, HOTM, collections and more. It uses the same player service as the Stray mod, so it needs no API key. Mark players to keep them in the list under the search.
 - **The HOTM Calculator** is the desktop planner's: click a perk to unlock the way to it, set its level, and see the powder it takes. It has five loadouts and the recommended builds. **Load … into HOTM Calculator** in the Player inspector puts a player's tree into it.
+- **The pages of every skill, the Slayers, the Catacombs and the Rift** are the desktop planner's: a level planner that counts the XP and actions left, the field guide with the wiki's tables, the collections, the floors and classes of the Catacombs, the Rift checklist and the attribute shards. **Data & credits** has every table. What you fill in is kept.
 - **Escape** closes the planner.
 - **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
 - **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.

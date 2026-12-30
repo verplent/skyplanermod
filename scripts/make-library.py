@@ -6,12 +6,13 @@
     node scripts/read-library.js ../skyblock-planner build
     python scripts/make-library.py ../skyblock-planner build
 
-It writes planner-data/library.json, hotm.json and players.json, adds each item's icon to planner-data/items.json, and draws textures/icons.png
+It writes planner-data/library.json, hotm.json, players.json and guides.json, adds each item's icon to planner-data/items.json, and draws textures/icons.png
 with every icon once.
 """
 import base64
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -130,3 +131,21 @@ print(f'{len(entries)} items in the library, {len(sources)} icons, {atlas.size}'
 for name in ('hotm.json', 'players.json'):
     (data / name).write_text(json.dumps(json.loads((read / name).read_text('utf-8')), ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
 
+
+# The pages of the skills, bosses and areas, and the data credits. Their text loses the game's symbols and colors
+# the way the desktop page shows it: a browser also joins spaces.
+def clean(value):
+    if isinstance(value, str):
+        return re.sub(r'\s+', ' ', re.sub(r'[\ue000-\uf8ff]|§.', '', value)).strip()
+    if isinstance(value, list):
+        return [clean(x) for x in value]
+    if isinstance(value, dict):
+        return {k: clean(x) for k, x in value.items()}
+    return value
+
+
+guides = json.loads((read / 'guides.json').read_text('utf-8'))
+guides.update(json.loads((read / 'guides-extra.json').read_text('utf-8')))
+for key in ('skills', 'tables', 'cols', 'rift'):
+    guides[key] = clean(guides[key])
+(data / 'guides.json').write_text(json.dumps(guides, ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')

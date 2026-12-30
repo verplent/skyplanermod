@@ -89,7 +89,34 @@ server.listen(0, '127.0.0.1', async () => {
       cols: Object.values(G.cols).map((c) => ({ name: c.name, items: Object.fromEntries(Object.entries(c.items).map(([id, i]) => [id, i.name])) })),
     };
   });
+  // The pages of the skills, bosses and areas: guides.js keeps their texts to itself, so they are read from its source.
+  const guides = await page.evaluate(async () => {
+    const src = await (await fetch('js/guides.js')).text();
+    const start = src.indexOf('names={') + 6;
+    let depth = 0, end = start;
+    for (let i = start; i < src.length; i++) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}' && !--depth) { end = i + 1; break; }
+    }
+    const names = Function('return ' + src.slice(start, end))();
+    const db = window.GUIDES_DB;
+    return {
+      names, skills: db.skills, bosses: db.bosses, cata: db.cata, tables: db.tables, cols: db.cols, rift: db.rift,
+      shards: { attribute_levelling: db.shards.attribute_levelling, attributes: db.shards.attributes.map((a) => ({ displayName: a.displayName, rarity: a.rarity,
+        internalName: a.internalName, abilityName: a.abilityName, alignment: a.alignment, shardId: a.shardId })) },
+      apiCount: db.apiCount, date: db.date,
+    };
+  });
+  const guidesExtra = await page.evaluate(() => {
+    const recipes = {};
+    for (const [n, v] of Object.entries(D)) if (v.cat) (recipes[v.cat] ??= []).push(n);
+    const quick = [...document.querySelectorAll('#v713Quick button')].map((b) => [b.querySelector('strong').textContent, b.querySelector('small').textContent,
+      [...b.querySelector('.v713-icon').classList].find((c) => c !== 'v713-icon').replace('v713-', '')]);
+    return { recipes, quick };
+  });
   fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'guides.json'), JSON.stringify(guides));
+  fs.writeFileSync(path.join(out, 'guides-extra.json'), JSON.stringify(guidesExtra));
   fs.writeFileSync(path.join(out, 'hotm.json'), JSON.stringify(hotm));
   fs.writeFileSync(path.join(out, 'players.json'), JSON.stringify(players));
   fs.writeFileSync(path.join(out, 'library.json'), JSON.stringify(library));
