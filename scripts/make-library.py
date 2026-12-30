@@ -6,7 +6,7 @@
     node scripts/read-library.js ../skyblock-planner build
     python scripts/make-library.py ../skyblock-planner build
 
-It writes planner-data/library.json, adds each item's icon to planner-data/items.json, and draws textures/icons.png
+It writes planner-data/library.json, hotm.json and players.json, adds each item's icon to planner-data/items.json, and draws textures/icons.png
 with every icon once.
 """
 import base64
@@ -125,3 +125,8 @@ for i, source in enumerate(sources):
     atlas.paste(fit(picture(source)), (i % COLUMNS * CELL, i // COLUMNS * CELL))
 atlas.save(assets / 'textures/icons.png', optimize=True)
 print(f'{len(entries)} items in the library, {len(sources)} icons, {atlas.size}')
+
+# The HOTM Calculator's perks and builds, and the tables of the Player inspector, as the desktop planner has them.
+for name in ('hotm.json', 'players.json'):
+    (data / name).write_text(json.dumps(json.loads((read / name).read_text('utf-8')), ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
+

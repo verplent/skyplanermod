@@ -3,9 +3,11 @@ package io.github.verplent.skyblockplanner.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import io.github.verplent.skyblockplanner.Hotm;
 import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.LoaderSwap;
 import io.github.verplent.skyblockplanner.PlannerData;
+import io.github.verplent.skyblockplanner.PlayerData;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -29,6 +31,9 @@ public final class PlannerClient implements ClientModInitializer {
 	private static final String LOADER_RELEASE = System.getProperty("skyblock-planner.loader-release");
 	private static PlannerData data;
 	private static Library library;
+	private static Hotm hotm;
+	private static PlayerData playerData;
+	private static Players players;
 	private static PlannerApp app;
 	private static PinHud hud;
 
@@ -40,6 +45,9 @@ public final class PlannerClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		data = PlannerData.load();
 		library = Library.load();
+		hotm = Hotm.load();
+		playerData = PlayerData.load();
+		players = new Players();
 		try {
 			app = new PlannerApp(FabricLoader.getInstance().getConfigDir().resolve(ID));
 		} catch (IOException e) {
@@ -102,6 +110,19 @@ public final class PlannerClient implements ClientModInitializer {
 
 	public static Library library() {
 		return library;
+	}
+
+	static Hotm hotm() {
+		return hotm;
+	}
+
+	static PlayerData playerData() {
+		return playerData;
+	}
+
+	/** Loads players for the Player inspector, and keeps them while the game runs. */
+	static Players players() {
+		return players;
 	}
 
 	static PinHud hud() {

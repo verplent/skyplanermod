@@ -46,7 +46,7 @@ final class Ui {
 	private static final int ICON_WIDTH = ICON * ICON_COLUMNS;
 	private static final Identifier ICONS = id("textures/icons.png");
 	/** The pixel sizes of the fonts that scripts/make-fonts.py makes. */
-	private static final int[] FONT_SIZES = {10, 12, 13, 14, 15, 16, 18, 20, 21, 24, 26, 28, 30, 32, 40, 42, 56};
+	private static final int[] FONT_SIZES = {9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 22, 24, 26, 28, 30, 32, 40, 42, 56};
 
 	private static final Map<Integer, Identifier> DISCS = new HashMap<>();
 	private static final Map<String, Style> FONTS = new HashMap<>();
@@ -87,6 +87,12 @@ final class Ui {
 
 	void end() {
 		graphics.pose().popMatrix();
+	}
+
+	/** The front of a player's head, from their skin. */
+	void face(net.minecraft.world.entity.player.PlayerSkin skin, int x, int y, int size) {
+		if (dry) return;
+		net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(graphics, skin, x, y, size);
 	}
 
 	/** There are only fonts for these sizes, see scripts/make-fonts.py. */

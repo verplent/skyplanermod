@@ -1,5 +1,5 @@
-// Opens the desktop planner's page in Chromium and saves its item library, the icons it shows and its side menu,
-// for make-library.py.
+// Opens the desktop planner's page in Chromium and saves its item library, the icons it shows, its side menu, the
+// HOTM Calculator and the Player inspector's tables, for make-library.py.
 //   node scripts/read-library.js ../skyblock-planner build
 const fs = require('node:fs');
 const http = require('node:http');
@@ -64,7 +64,34 @@ server.listen(0, '127.0.0.1', async () => {
     for (const name of names) found[name] = itemIcon(name)?.getAttribute('src') ?? null;
     return found;
   });
+  // The HOTM Calculator: its perks, the effect of every level and the recommended builds, worked out as the page does.
+  const hotm = await page.evaluate(() => {
+    const perks = HOTM.map((n) => ({ tier: n.t, x: n.x, name: n.name, max: n.max, exp: n.exp, kind: n.kind, powder: n.p }));
+    const effects = {};
+    for (const n of HOTM) {
+      const effect = h711Effects[n.name];
+      const top = n.kind === 'ability' ? 3 : n.kind === 'core' ? 10 : n.max;
+      if (effect) effects[n.name] = Array.from({ length: top }, (_, i) => effect(i + 1));
+    }
+    const presets = V710_PRESETS.map((p) => {
+      const b = V710_BUILDS[p.id];
+      return { id: p.id, name: p.name, ability: p.ability, goal: p.goal, source: p.source, extra: p.extra, levels: b.h, goals: [...b.goals], skipped: b.skipped, total: b.total };
+    });
+    return { tokens: HTOK, root: HROOT, core: HCORE, powders: HPOW, coreCost: HCORECOST, perks, effects, presets };
+  });
+  // What the Player inspector counts levels with, and the collections.
+  const players = await page.evaluate(() => {
+    const G = window.GUIDES_DB;
+    return {
+      skills: Object.fromEntries(Object.entries(G.skills).map(([id, s]) => [id, { name: s.name, sums: s.levels.map((l) => l.totalExpRequired) }])),
+      cata: G.cata,
+      bosses: Object.fromEntries(Object.entries(G.bosses).map(([k, v]) => [k, { sums: v[0], tiers: v[1].length }])),
+      cols: Object.values(G.cols).map((c) => ({ name: c.name, items: Object.fromEntries(Object.entries(c.items).map(([id, i]) => [id, i.name])) })),
+    };
+  });
   fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'hotm.json'), JSON.stringify(hotm));
+  fs.writeFileSync(path.join(out, 'players.json'), JSON.stringify(players));
   fs.writeFileSync(path.join(out, 'library.json'), JSON.stringify(library));
   fs.writeFileSync(path.join(out, 'recipe-icons.json'), JSON.stringify(recipeIcons));
   console.log(`${library.order.length} items in the library, ${Object.keys(recipeIcons).length} recipe items`);

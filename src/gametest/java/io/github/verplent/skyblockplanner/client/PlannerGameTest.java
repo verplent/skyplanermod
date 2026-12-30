@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -80,6 +82,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			search();
 			itemPage();
 			pinned();
+			hotmCalculator();
+			playerInspector();
 			scrolling();
 			timerAndPopups();
 			sizes();
@@ -125,11 +129,212 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	}
 
 	private void everyPageOpens() {
-		for (String page : List.of("pinned", "settings", "library")) {
+		for (String page : List.of("pinned", "player", "hotm", "settings", "library")) {
 			clickPlanner("nav:" + page);
 			settle();
 			context.takeScreenshot("page-" + page);
 		}
+	}
+
+	private Map<String, Integer> tree() {
+		return context.computeOnClient(client -> new LinkedHashMap<>(screen().hotm.tree()));
+	}
+
+	/** Builds a tree on the HOTM page, as the desktop planner's calculator does, and uses a recommended build. */
+	private void hotmCalculator() {
+		clickPlanner("nav:hotm");
+		check(screen().page() == PlannerScreen.Page.HOTM, "The HOTM Calculator did not open");
+		check(tree().isEmpty(), "The first loadout is not empty: " + tree());
+		settle();
+		context.takeScreenshot("hotm");
+
+		// A click on a perk unlocks the way to it.
+		reveal("~perk:Efficient Miner");
+		clickPlanner("perk:Efficient Miner");
+		Map<String, Integer> tree = tree();
+		check(tree.size() == 3 && tree.containsKey("Mining Speed") && tree.containsKey("Efficient Miner"), "The path was not unlocked: " + tree);
+		String message = context.computeOnClient(client -> screen().hotm.message());
+		check(message.startsWith("Unlocked path: Mining Speed → "), "Wrong message: " + message);
+		reveal("~plus");
+		clickPlanner("plus");
+		check(tree().get("Efficient Miner") == 2, "+ did not raise the level: " + tree());
+		// The level can be typed in.
+		clickPlanner("level");
+		context.getInput().typeChars("50");
+		press(InputConstants.KEY_RETURN);
+		check(tree().get("Efficient Miner") == 50, "The typed level was not taken: " + tree());
+		clickPlanner("max");
+		check(tree().get("Efficient Miner") == 100, "Max did not work: " + tree());
+
+		// The tooltip of a perk.
+		int[] mole = middleOf("perk:Mole");
+		context.getInput().setCursorPos(mole[0], mole[1]);
+		settle();
+		context.takeScreenshot("hotm-tooltip");
+
+		// A perk that connects others stays.
+		String between = tree.keySet().stream().filter(name -> !name.equals("Mining Speed") && !name.equals("Efficient Miner")).findFirst().orElseThrow();
+		clickPlanner("perk:" + between);
+		clickPlanner("remove");
+		check(tree().containsKey(between), "A connecting perk was removed");
+		message = context.computeOnClient(client -> screen().hotm.message());
+		check(message.startsWith("Remove dependent perks first"), "Wrong message: " + message);
+		clickPlanner("perk:Efficient Miner");
+		clickPlanner("remove");
+		check(!tree().containsKey("Efficient Miner"), "Remove perk did not work: " + tree());
+
+		// A recommended build goes into the open loadout, after a second click because the loadout is not empty.
+		reveal("~fold:presets");
+		clickPlanner("fold:presets");
+		reveal("~preset-choose");
+		clickPlanner("preset-choose");
+		settle();
+		context.takeScreenshot("hotm-presets");
+		clickPlanner("preset:mithril-powder");
+		reveal("~preset-apply");
+		clickPlanner("preset-apply");
+		check(tree().size() == 2, "Apply did not ask first: " + tree());
+		clickPlanner("preset-apply");
+		Map<String, Integer> wanted = context.computeOnClient(client -> PlannerClient.hotm().presets().stream()
+				.filter(preset -> preset.id().equals("mithril-powder")).findFirst().orElseThrow().levels());
+		check(tree().equals(wanted), "The build was not applied: " + tree());
+		settle();
+		context.takeScreenshot("hotm-applied");
+
+		// Each loadout has its own tree, and they are saved.
+		reveal("~loadout:2");
+		clickPlanner("loadout:2");
+		check(tree().isEmpty(), "Loadout 2 is not empty: " + tree());
+		clickPlanner("loadout:1");
+		check(tree().equals(wanted), "Loadout 1 was lost");
+		String saved = context.computeOnClient(client -> new Gson().toJson(app().settings().get("hotm", JsonObject.class)));
+		check(saved.contains("Mining Speed"), "The loadouts were not saved: " + saved);
+	}
+
+	private static final String PLAYER = "0123456789abcdef0123456789abcdef";
+
+	/** Hypixel's answer for a made-up player with two profiles, so that the test needs no internet. */
+	private static String profiles() {
+		String member = """
+				{"player_data":{"experience":{"SKILL_MINING":55172425,"SKILL_FARMING":1000000,"SKILL_COMBAT":250000,"SKILL_RUNECRAFTING":5000},
+				  "death_count":12,"crafted_generators":["WHEAT_1","WHEAT_2"]},
+				 "leveling":{"experience":25050},
+				 "profile":{"first_join":1600000000000,"bank_account":2500000},
+				 "currencies":{"coin_purse":5000000,"motes_purse":120,"essence":{"DIAMOND":{"current":500}}},
+				 "slayer":{"slayer_bosses":{"zombie":{"xp":1500,"boss_kills_tier_0":10,"boss_kills_tier_1":4}}},
+				 "dungeons":{"dungeon_types":{"catacombs":{"experience":500000,"tier_completions":{"0":3,"1":5,"total":8},"fastest_time_s":{"1":123456}}},
+				  "player_classes":{"healer":{"experience":20000},"mage":{"experience":0}},"selected_dungeon_class":"healer","secrets":42},
+				 "skill_tree":{"experience":{"mining":400000,"foraging":1000},"selected_skill_tree_slot":{"mining":1},
+				  "nodes":{"mining":{"mining_speed":50,"toggle_mining_speed":true,"mining_fortune":10,"core_of_the_mountain":10,"old_perk":1},
+				   "mining_2":{"mining_speed":10,"core_of_the_mountain":10},"mining_3":{"core_of_the_mountain":10}},
+				  "mining_2":{"custom_name":"Gem build"}},
+				 "mining_core":{"powder_mithril":1000,"powder_spent_mithril":50000},
+				 "collection":{"WHEAT":5000,"COBBLESTONE":70000},
+				 "fairy_soul":{"total_collected":200},
+				 "accessory_bag_storage":{"highest_magical_power":850,"selected_power":"silky"},
+				 "player_stats":{"kills":{"total":12345},"highest_critical_damage":2500000.5}}""";
+		return """
+				{"success":true,"profiles":[
+				 {"profile_id":"p1","cute_name":"Apple","selected":true,"banking":{"balance":1234567},"members":{"%1$s":%2$s}},
+				 {"profile_id":"p2","cute_name":"Banana","selected":false,"game_mode":"ironman","members":{"%1$s":%2$s}}]}""".formatted(PLAYER, member);
+	}
+
+	private static CompletableFuture<Players.Answer> fakeWeb(String address) {
+		Players.Answer answer;
+		if (address.endsWith("/minecraft/testminer")) answer = new Players.Answer(200, "{\"id\":\"" + PLAYER + "\",\"name\":\"TestMiner\"}");
+		else if (address.contains("sessionserver") && address.contains(PLAYER)) {
+			answer = new Players.Answer(200, "{\"id\":\"" + PLAYER + "\",\"name\":\"TestMiner\",\"properties\":[]}");
+		} else if (address.endsWith("/get/" + PLAYER)) answer = new Players.Answer(200, profiles());
+		else answer = new Players.Answer(404, "");
+		return CompletableFuture.completedFuture(answer);
+	}
+
+	/** Looks up a player, marks them, and loads their HOTM tree into the calculator. */
+	private void playerInspector() {
+		Players.Web real = Players.web;
+		Players.web = PlannerGameTest::fakeWeb;
+		try {
+			clickPlanner("nav:player");
+			check(screen().page() == PlannerScreen.Page.PLAYER, "The Player inspector did not open");
+			context.getInput().typeChars("TestMiner");
+			press(InputConstants.KEY_RETURN);
+			waitFor("the player", 20, client -> !screen().players.loading());
+			check(screen().players.error() == null, "The player could not be loaded: " + screen().players.error());
+			Players.Shown shown = context.computeOnClient(client -> screen().players.shown());
+			check(shown.player().name().equals("TestMiner") && shown.profile().name().equals("Apple"), "Wrong player or profile");
+			check(shown.trees().size() == 2, "The empty HOTM tree should be left out: " + shown.trees());
+			settle();
+			context.takeScreenshot("player");
+			reveal("~player-mark");
+			clickPlanner("player-mark");
+			String marks = context.computeOnClient(client -> new Gson().toJson(app().settings().get("players", Object.class)));
+			check(marks.contains("TestMiner"), "Mark player did not work: " + marks);
+
+			// Another profile.
+			reveal("~player-profile");
+			clickPlanner("player-profile");
+			clickPlanner("profile:Banana");
+			waitFor("the other profile", 20, client -> !screen().players.loading() && screen().players.shown() != null
+					&& screen().players.shown().profile().name().equals("Banana"));
+
+			// The named tree goes into the calculator's first empty loadout.
+			reveal("~hotm-load:2");
+			for (int i = 0; i < 40 && !screen().controlNames().contains("~collection:Farming"); i++) {
+				context.getInput().scroll(-1);
+				context.waitTicks(1);
+			}
+			settle();
+			context.takeScreenshot("player-lower");
+			reveal("~hotm-load:2");
+			clickPlanner("hotm-load:2");
+			check(screen().page() == PlannerScreen.Page.HOTM, "Load did not open the calculator");
+			check(tree().equals(Map.of("Mining Speed", 10)), "The tree was not loaded: " + tree());
+			check(context.computeOnClient(client -> screen().hotm.active()) == 1, "The tree did not go into loadout 2");
+			String message = context.computeOnClient(client -> screen().hotm.message());
+			check(message.startsWith("Loaded TestMiner’s “Gem build” into loadout 2."), "Wrong message: " + message);
+			settle();
+			context.takeScreenshot("hotm-loaded");
+
+			// A name that nobody has.
+			clickPlanner("nav:player");
+			check(screen().players.shown() != null, "The player was forgotten");
+			clickPlanner("player-name");
+			context.getInput().holdControl();
+			press(InputConstants.KEY_A);
+			context.getInput().releaseControl();
+			context.getInput().typeChars("nobody");
+			press(InputConstants.KEY_RETURN);
+			waitFor("the answer", 20, client -> !screen().players.loading());
+			check("not-found".equals(screen().players.error()), "Wrong error: " + screen().players.error());
+			settle();
+			context.takeScreenshot("player-error");
+
+			// A real player, only when asked for, because it needs the internet.
+			String name = System.getenv("SKYBLOCK_PLANNER_TEST_PLAYER");
+			if (name != null) {
+				Players.web = real;
+				clickPlanner("player-name");
+				context.getInput().holdControl();
+				press(InputConstants.KEY_A);
+				context.getInput().releaseControl();
+				context.getInput().typeChars(name);
+				press(InputConstants.KEY_RETURN);
+				waitFor("the real player", 60, client -> !screen().players.loading());
+				check(screen().players.error() == null, "The real player could not be loaded: " + screen().players.error());
+				settle();
+				settle();
+				context.takeScreenshot("player-real");
+				for (int i = 0; i < 12; i++) {
+					context.getInput().scroll(-1);
+					context.waitTicks(1);
+				}
+				settle();
+				context.takeScreenshot("player-real-lower");
+			}
+		} finally {
+			Players.web = real;
+		}
+		clickPlanner("nav:library");
 	}
 
 	/** Draws the page of every tenth item, which would end the game if one of them could not be drawn. */

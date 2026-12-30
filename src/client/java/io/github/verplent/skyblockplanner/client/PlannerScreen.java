@@ -28,12 +28,12 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The planner, drawn by the game itself in the look of the desktop planner: its side menu and top bar, the item
- * library with the details of every item, the recipes with what they take, the pinned items and the settings. All
- * sizes are the desktop planner's, in pixels of the window, see {@link Ui}.
+ * library with the details of every item, the recipes with what they take, the pinned items, the Player inspector, the
+ * HOTM Calculator and the settings. All sizes are the desktop planner's, in pixels of the window, see {@link Ui}.
  */
 public final class PlannerScreen extends Screen {
 	enum Page {
-		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), SETTINGS("Settings");
+		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), SETTINGS("Settings");
 
 		final String title;
 
@@ -47,7 +47,17 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** Something to click on. */
-	private record Control(String name, Rectangle place, Runnable action) {
+	record Control(String name, Rectangle place, Runnable action) {
+	}
+
+	/** A box to type in other than the search, like the player's name. */
+	interface Field {
+		String text();
+
+		void text(String value);
+
+		/** Enter was pressed. */
+		void enter();
 	}
 
 	/** A line of the crafting tree. */
@@ -55,39 +65,39 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** Draws the inside of a card from its top and returns where it ends. */
-	private interface Body {
+	interface Body {
 		int draw(int y);
 	}
 
 	// The colors of the desktop planner's Ember theme.
-	private static final int BG = 0xFF101011;
-	private static final int SIDE = 0xFF141416;
-	private static final int CARD = 0xFF19191B;
-	private static final int SURFACE = 0xFF212124;
-	private static final int HOVER = 0xFF2A2A2E;
-	private static final int DEEP = 0xFF131315;
-	private static final int EDGE = 0xFF303034;
-	private static final int TEXT = 0xFFF1F1F3;
-	private static final int NAV = 0xFFCFCFD5;
-	private static final int MUTED = 0xFFA5A5AD;
-	private static final int LORE = 0xFFD3D3D9;
-	private static final int TITLE = 0xFFFAFAFA;
-	private static final int ACCENT = 0xFFFF8B38;
-	private static final int ACCENT_HOVER = 0xFFFF9D57;
-	private static final int ON_ACCENT = 0xFF1A1009;
-	private static final int SELECTED = 0xFF482A19;
-	private static final int DONE = 0xFF79EB95;
-	private static final int COUNT = 0xFFFFB479;
+	static final int BG = 0xFF101011;
+	static final int SIDE = 0xFF141416;
+	static final int CARD = 0xFF19191B;
+	static final int SURFACE = 0xFF212124;
+	static final int HOVER = 0xFF2A2A2E;
+	static final int DEEP = 0xFF131315;
+	static final int EDGE = 0xFF303034;
+	static final int TEXT = 0xFFF1F1F3;
+	static final int NAV = 0xFFCFCFD5;
+	static final int MUTED = 0xFFA5A5AD;
+	static final int LORE = 0xFFD3D3D9;
+	static final int TITLE = 0xFFFAFAFA;
+	static final int ACCENT = 0xFFFF8B38;
+	static final int ACCENT_HOVER = 0xFFFF9D57;
+	static final int ON_ACCENT = 0xFF1A1009;
+	static final int SELECTED = 0xFF482A19;
+	static final int DONE = 0xFF79EB95;
+	static final int COUNT = 0xFFFFB479;
 
 	private static final int SIDEBAR = 248;
 	private static final int TOP = 60;
-	private static final int PAD = 28;
+	static final int PAD = 28;
 	private static final int LIMIT = 40;
 	private static final int MISSING_PER_PIN = 8;
 
-	private final PlannerApp app;
+	final PlannerApp app;
 	private final PlannerData data;
-	private final Library library;
+	final Library library;
 	private Page page = Page.LIBRARY;
 	/** The recipe item on the ITEM page, by name. */
 	private String item;
@@ -105,18 +115,20 @@ public final class PlannerScreen extends Screen {
 	private Rectangle choicesPlace = new Rectangle();
 	private final Set<String> openFolds = new HashSet<>();
 	/** Ctrl and A: the next letters replace the search. */
-	private boolean allSelected;
+	boolean allSelected;
 	private List<Library.Entry> results = List.of();
 	private double scroll;
 	private int maxScroll;
 	private double choiceScroll;
-	private double mouseX = -1;
-	private double mouseY = -1;
+	double mouseX = -1;
+	double mouseY = -1;
 	private List<Control> controls = new ArrayList<>();
-	private List<Control> popup = new ArrayList<>();
+	List<Control> popup = new ArrayList<>();
+	/** Drawn over the page like the open choices of a filter, with its controls in popup. */
+	Runnable over;
 	private Rectangle window = new Rectangle();
 	private Rectangle topBar = new Rectangle();
-	private Rectangle content = new Rectangle();
+	Rectangle content = new Rectangle();
 	/** How far the user has moved the planner away from the middle. */
 	private int movedX;
 	private int movedY;
@@ -126,20 +138,28 @@ public final class PlannerScreen extends Screen {
 	private int holdY;
 	/** Where the timer was drawn last. */
 	private Rectangle lastTimer = new Rectangle();
-	private String tooltip;
+	String tooltip;
 	private Map<String, Long> owned = Map.of();
 	private long nextCount;
 	/** The key that opened the planner, while it is still down from that. Its letter should not end up in the search. */
 	private int opener = OpenKey.held();
 	private boolean swallow = opener != OpenKey.NONE;
-	private Ui ui;
-	private List<Control> next = new ArrayList<>();
+	Ui ui;
+	List<Control> next = new ArrayList<>();
+	/** The box that takes what is typed, or null for the search. */
+	Field field;
+	/** Drawn over everything, like the tooltip of a perk. */
+	Runnable late;
+	final HotmPage hotm;
+	final PlayerPage players;
 
 	PlannerScreen(PlannerApp app) {
 		super(Component.literal("SkyBlock Planner"));
 		this.app = app;
 		this.data = PlannerClient.data();
 		this.library = PlannerClient.library();
+		this.hotm = new HotmPage(this);
+		this.players = new PlayerPage(this);
 		String search = app.takeSearch();
 		if (!search.isEmpty()) setQuery(search);
 		else updateResults();
@@ -225,6 +245,9 @@ public final class PlannerScreen extends Screen {
 		scroll = 0;
 		choosing = null;
 		openFolds.clear();
+		allSelected = false;
+		field = to.page == Page.PLAYER ? players.field() : null;
+		hotm.leave();
 	}
 
 	void show(Page next) {
@@ -290,6 +313,8 @@ public final class PlannerScreen extends Screen {
 		next = new ArrayList<>();
 		popup = new ArrayList<>();
 		tooltip = null;
+		late = null;
+		over = null;
 		place();
 		ui.box(window.x, window.y, window.width, window.height, ui.px(12), BG, EDGE);
 		drawSidebar();
@@ -304,6 +329,8 @@ public final class PlannerScreen extends Screen {
 			case DETAIL -> drawDetail(left, top, width);
 			case ITEM -> drawItem(left, top, width);
 			case PINNED -> drawPinned(left, top, width);
+			case PLAYER -> players.draw(left, top, width);
+			case HOTM -> hotm.draw(left, top, width);
 			case SETTINGS -> drawSettings(left, top, width);
 		};
 		ui.endScissor();
@@ -318,12 +345,14 @@ public final class PlannerScreen extends Screen {
 		// Only what can be seen can be clicked.
 		next.removeIf(control -> control.name.startsWith("~") && !content.intersects(control.place));
 		drawChoices();
+		if (over != null) over.run();
 		List<Control> all = new ArrayList<>(popup);
 		all.addAll(next);
 		controls = all;
 
 		app.drawOverlays(ui, true, mouseX, mouseY);
 		lastTimer = app.place(ui, Overlays.Kind.TIMER);
+		if (late != null) late.run();
 		if (tooltip != null) drawTooltip(tooltip);
 		ui.end();
 	}
@@ -342,15 +371,15 @@ public final class PlannerScreen extends Screen {
 		content = new Rectangle(topBar.x, topBar.y + topBar.height, topBar.width, window.y + h - topBar.y - topBar.height - ui.px(1));
 	}
 
-	private boolean over(Rectangle place) {
+	boolean over(Rectangle place) {
 		return choosing == null && place.contains(mouseX, mouseY);
 	}
 
-	private boolean overContent(Rectangle place) {
+	boolean overContent(Rectangle place) {
 		return over(place) && content.contains(mouseX, mouseY);
 	}
 
-	private int line() {
+	int line() {
 		return Math.max(1, ui.px(1));
 	}
 
@@ -379,6 +408,11 @@ public final class PlannerScreen extends Screen {
 		String pins = app.pins().isEmpty() ? "" : " (" + app.pins().size() + ")";
 		y = navEntry("library", "Item library", "Item library", page == Page.LIBRARY || page == Page.DETAIL || page == Page.ITEM, () -> show(Page.LIBRARY), x, y, w);
 		y = navEntry("pinned", "Pinned", "Pinned" + pins, page == Page.PINNED, () -> show(Page.PINNED), x, y, w);
+		y = navEntry("player", "Player inspector", "Player inspector", page == Page.PLAYER, () -> show(Page.PLAYER), x, y, w);
+		y += ui.px(14);
+		ui.text("Mining tools", x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
+		y += ui.px(26);
+		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
 		y += ui.px(14);
 		ui.text("In the game", x + ui.px(10), y + ui.px(9), 12, Weight.MEDIUM, MUTED);
 		y += ui.px(26);
@@ -423,16 +457,22 @@ public final class PlannerScreen extends Screen {
 		Rectangle box = new Rectangle(x, middle - h / 2, w, h);
 		ui.box(box.x, box.y, box.width, box.height, ui.px(10), SURFACE, page == Page.LIBRARY ? 0xFF5A3A24 : EDGE);
 		magnifier(box.x + ui.px(20), middle);
-		input(query.isEmpty() ? "Search items, recipes and IDs…" : query, box.x + ui.px(42), middle, box.width - ui.px(56), 14, query.isEmpty());
+		input(query.isEmpty() ? "Search items, recipes and IDs…" : query, box.x + ui.px(42), middle, box.width - ui.px(56), 14, query.isEmpty(), field == null);
 		next.add(new Control("search", box, () -> {
 			allSelected = false;
+			field = null;
 			if (page != Page.LIBRARY) show(Page.LIBRARY);
 		}));
 	}
 
 	/** The text of a search box, with its caret. */
-	private void input(String text, int x, int middle, int space, int size, boolean placeholder) {
-		boolean blink = System.currentTimeMillis() / 530 % 2 == 0;
+	void input(String text, int x, int middle, int space, int size, boolean placeholder) {
+		input(text, x, middle, space, size, placeholder, true);
+	}
+
+	/** The text of a box, with its caret if it takes what is typed. */
+	void input(String text, int x, int middle, int space, int size, boolean placeholder, boolean focused) {
+		boolean blink = focused && System.currentTimeMillis() / 530 % 2 == 0;
 		if (placeholder) {
 			ui.text(ui.cut(text, space, size, Weight.REGULAR), x, middle, size, Weight.REGULAR, MUTED);
 			if (blink) ui.fill(x, middle - ui.px(9), line(), ui.px(18), TEXT);
@@ -440,9 +480,9 @@ public final class PlannerScreen extends Screen {
 		}
 		String shown = ui.cut(text, space, size, Weight.REGULAR);
 		int end = x + ui.textWidth(shown, size, Weight.REGULAR);
-		if (allSelected) ui.fill(x - ui.px(2), middle - ui.px(11), end - x + ui.px(4), ui.px(22), 0xFF6A4220);
+		if (focused && allSelected) ui.fill(x - ui.px(2), middle - ui.px(11), end - x + ui.px(4), ui.px(22), 0xFF6A4220);
 		ui.text(shown, x, middle, size, Weight.REGULAR, TEXT);
-		if (!allSelected && blink) ui.fill(end + ui.px(1), middle - ui.px(9), line(), ui.px(18), TEXT);
+		if (!(focused && allSelected) && blink) ui.fill(end + ui.px(1), middle - ui.px(9), line(), ui.px(18), TEXT);
 	}
 
 	private Rectangle squareButton(String name, int x, int middle, int size, boolean enabled, Runnable action) {
@@ -507,7 +547,7 @@ public final class PlannerScreen extends Screen {
 	// ---- Pieces of pages ----
 
 	/** The top of a page: a picture, a small line above the title, and the title. Returns where the title ends. */
-	private int header(int x, int y, int icon, String above, String title, int color) {
+	int header(int x, int y, int icon, String above, String title, int color) {
 		int box = ui.px(50);
 		int textX = x;
 		if (icon >= 0) {
@@ -520,7 +560,7 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** A card of the desktop planner. The inside is measured first, so that the background can go behind it. */
-	private int card(int x, int y, int w, Body body) {
+	int card(int x, int y, int w, Body body) {
 		int pad = ui.px(20);
 		List<Control> real = next;
 		ui.dry = true;
@@ -532,12 +572,12 @@ public final class PlannerScreen extends Screen {
 		return body.draw(y + pad) + pad;
 	}
 
-	private void cardTitle(String text, int x, int y) {
+	void cardTitle(String text, int x, int y) {
 		ui.text(text, x, y + ui.px(11), 16, Weight.BOLD, TEXT);
 	}
 
 	/** A button of the desktop planner. Returns its place. */
-	private Rectangle button(String name, String text, int x, int middle, boolean main, boolean alignRight, Runnable action) {
+	Rectangle button(String name, String text, int x, int middle, boolean main, boolean alignRight, Runnable action) {
 		int w = ui.textWidth(text, 14, Weight.MEDIUM) + ui.px(28);
 		int h = ui.px(40);
 		Rectangle place = new Rectangle(alignRight ? x - w : x, middle - h / 2, w, h);
@@ -550,7 +590,7 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** The rarity in a small frame, like the recipe pages of the desktop planner. */
-	private int pill(String text, int x, int middle, int color) {
+	int pill(String text, int x, int middle, int color) {
 		int w = ui.textWidth(text, 10, Weight.BOLD) + ui.px(14);
 		int h = ui.px(20);
 		ui.box(x, middle - h / 2, w, h, ui.px(6), 0xFF1A1A1C, color & 0x00FFFFFF | 0x66000000);
@@ -559,7 +599,7 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** A small grey label like Forge or Crafting. */
-	private int chip(String text, int x, int middle, boolean accent) {
+	int chip(String text, int x, int middle, boolean accent) {
 		int w = ui.textWidth(text, 12, Weight.REGULAR) + ui.px(20);
 		int h = ui.px(26);
 		ui.box(x, middle - h / 2, w, h, ui.px(13), accent ? 0xFF2A1C12 : SURFACE, accent ? 0xFF6A4220 : EDGE);
@@ -578,7 +618,7 @@ public final class PlannerScreen extends Screen {
 		return Ui.libraryTier(tierOf(recipeItem));
 	}
 
-	private static String number(double value) {
+	static String number(double value) {
 		return Library.number(value);
 	}
 
@@ -653,7 +693,10 @@ public final class PlannerScreen extends Screen {
 			Rectangle box = new Rectangle(left, top, inner, h);
 			ui.box(box.x, box.y, box.width, h, ui.px(9), SURFACE, EDGE);
 			input(query.isEmpty() ? "Find an item or paste its ID" : query, left + ui.px(14), top + h / 2, inner - ui.px(28), 16, query.isEmpty());
-			next.add(new Control("~library-search", box, () -> allSelected = false));
+			next.add(new Control("~library-search", box, () -> {
+				allSelected = false;
+				field = null;
+			}));
 			int at = top + h + ui.px(18);
 			int half = (inner - ui.px(16)) / 2;
 			filter("category", "Type", category, left, at, half);
@@ -835,7 +878,7 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** A section of the details that opens with a click: a table for objects, else the text of the value. */
-	private int fold(String key, String title, JsonElement value, int x, int y, int w) {
+	int fold(String key, String title, JsonElement value, int x, int y, int w) {
 		boolean open = openFolds.contains(key);
 		int h = ui.px(48);
 		Rectangle head = new Rectangle(x, y, w, h);
@@ -1256,7 +1299,7 @@ public final class PlannerScreen extends Screen {
 		return y;
 	}
 
-	private void checkbox(int x, int middle, boolean on) {
+	void checkbox(int x, int middle, boolean on) {
 		int size = ui.px(18);
 		ui.box(x, middle - size / 2, size, size, ui.px(4), on ? DONE : DEEP, on ? DONE : 0xFF4A4A50);
 		if (on) ui.text("✓", x + ui.px(3), middle, 13, Weight.BOLD, 0xFF0F2414);
@@ -1347,7 +1390,7 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** A number with a word after it, like 3 pinned, that ends at the right. Returns where it starts. */
-	private int stat(String value, String word, int right, int middle) {
+	int stat(String value, String word, int right, int middle) {
 		int wordWidth = ui.textWidth(word, 12, Weight.REGULAR);
 		int valueWidth = ui.textWidth(value, 14, Weight.BOLD);
 		ui.text(word, right - wordWidth, middle, 12, Weight.REGULAR, MUTED);
@@ -1455,7 +1498,7 @@ public final class PlannerScreen extends Screen {
 	}
 
 	/** An on and off switch, with its right edge at x. */
-	private void toggle(String name, boolean on, int right, int middle, Runnable action) {
+	void toggle(String name, boolean on, int right, int middle, Runnable action) {
 		int w = ui.px(44);
 		int h = ui.px(24);
 		Rectangle place = new Rectangle(right - w, middle - h / 2, w, h);
@@ -1465,7 +1508,7 @@ public final class PlannerScreen extends Screen {
 		next.add(new Control(name, place, action));
 	}
 
-	private void drawTooltip(String text) {
+	void drawTooltip(String text) {
 		int w = ui.textWidth(text, 13, Weight.MEDIUM) + ui.px(20);
 		int h = ui.px(30);
 		int x = Math.min((int) mouseX + ui.px(14), ui.width - w - 4);
@@ -1521,6 +1564,16 @@ public final class PlannerScreen extends Screen {
 		}
 		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
 		if (overlayClick()) return true;
+		if (pageChoicesOpen()) {
+			for (Control control : popup) {
+				if (control.place.contains(mouseX, mouseY)) {
+					control.action.run();
+					return true;
+				}
+			}
+			closePageChoices();
+			return true;
+		}
 		for (Control control : controls) {
 			if (!control.place.contains(mouseX, mouseY)) continue;
 			// A click next to the open choices closes them.
@@ -1584,6 +1637,7 @@ public final class PlannerScreen extends Screen {
 			choiceScroll = Math.max(0, choiceScroll - amount * Ui.measuring().px(60));
 			return true;
 		}
+		if (pageChoicesOpen()) return true;
 		scroll = Math.clamp(scroll - amount * Ui.measuring().px(64), 0, maxScroll);
 		return true;
 	}
@@ -1602,7 +1656,8 @@ public final class PlannerScreen extends Screen {
 		swallow = event.key() == opener;
 		if (swallow) return true;
 		if (event.isEscape()) {
-			if (choosing != null) choosing = null;
+			if (pageChoicesOpen()) closePageChoices();
+			else if (choosing != null) choosing = null;
 			else onClose();
 			return true;
 		}
@@ -1611,8 +1666,8 @@ public final class PlannerScreen extends Screen {
 				case InputConstants.KEY_EQUALS, InputConstants.KEY_ADD -> app.zoom(1);
 				case InputConstants.KEY_MINUS -> app.zoom(-1);
 				case InputConstants.KEY_0 -> app.zoom(0);
-				case InputConstants.KEY_A -> allSelected = !query.isEmpty();
-				case InputConstants.KEY_C -> minecraft.keyboardHandler.setClipboard(query);
+				case InputConstants.KEY_A -> allSelected = !typed().isEmpty();
+				case InputConstants.KEY_C -> minecraft.keyboardHandler.setClipboard(typed());
 				case InputConstants.KEY_V -> type(minecraft.keyboardHandler.getClipboard().replaceAll("[\\r\\n\\t]+", " "));
 				default -> {
 				}
@@ -1622,12 +1677,17 @@ public final class PlannerScreen extends Screen {
 		int step = Ui.measuring().px(40);
 		switch (event.key()) {
 			case InputConstants.KEY_BACKSPACE -> {
-				if (allSelected) setQuery("");
+				if (field != null) {
+					String text = field.text();
+					field.text(allSelected || text.isEmpty() ? "" : text.substring(0, text.offsetByCodePoints(text.length(), -1)));
+					allSelected = false;
+				} else if (allSelected) setQuery("");
 				else if (!query.isEmpty()) setQuery(query.substring(0, query.offsetByCodePoints(query.length(), -1)));
 				else back();
 			}
 			case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
-				if (page == Page.LIBRARY && !results.isEmpty()) openEntry(results.getFirst().id());
+				if (field != null) field.enter();
+				else if (page == Page.LIBRARY && !results.isEmpty()) openEntry(results.getFirst().id());
 			}
 			case InputConstants.KEY_DOWN -> scroll = Math.min(maxScroll, scroll + step);
 			case InputConstants.KEY_UP -> scroll = Math.max(0, scroll - step);
@@ -1659,6 +1719,26 @@ public final class PlannerScreen extends Screen {
 
 	private void type(String text) {
 		if (text.isEmpty()) return;
+		if (field != null) {
+			field.text(allSelected ? text : field.text() + text);
+			allSelected = false;
+			return;
+		}
 		setQuery(allSelected ? text : query + text);
+	}
+
+	/** Whether a page has a list of choices open, like the HOTM presets or the player's profiles. */
+	private boolean pageChoicesOpen() {
+		return hotm.choicesOpen() || players.choicesOpen();
+	}
+
+	private void closePageChoices() {
+		hotm.closeChoices();
+		players.closeChoices();
+	}
+
+	/** What the box that takes the letters holds. */
+	private String typed() {
+		return field != null ? field.text() : query;
 	}
 }

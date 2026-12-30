@@ -22,6 +22,8 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **The item library** has every item of SkyBlock. **Just type** to search, and **Enter** opens the first result.
 - **An item's page** shows its crafting or forge recipe and everything it takes, down to the raw materials, counting what you carry. Click an ingredient to open its page, and **Back** or the back button of the mouse goes back.
 - **Pin** an item to keep its missing materials on the Pinned page and over the game.
+- **The Player inspector** shows any player's skills, Slayers, dungeons, HOTM, collections and more. It uses the same player service as the Stray mod, so it needs no API key. Mark players to keep them in the list under the search.
+- **The HOTM Calculator** is the desktop planner's: click a perk to unlock the way to it, set its level, and see the powder it takes. It has five loadouts and the recommended builds. **Load … into HOTM Calculator** in the Player inspector puts a player's tree into it.
 - **Escape** closes the planner.
 - **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
 - **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.
@@ -29,7 +31,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **The timer** opens from the side menu and stays over the game. Scroll over its hours, minutes or seconds to change them. When it ends, it rings and shows a pop-up. Drag it while the planner is open.
 - **Move the planner** by its top bar.
 
-The other pages of the desktop app, like the HotM tree, the museum and the calendar, are not in the mod. Everything the mod keeps is in `config/skyblock-planner`.
+The other pages of the desktop app, like the museum and the calendar, are not in the mod yet, and the Player inspector has no networth, items or pets yet. Everything the mod keeps is in `config/skyblock-planner`.
 
 **Updates need no click.** Whenever the game starts, the loader gets the newest mod. To get something new, just restart the game. If a download takes too long, it is there at the start after that.
 

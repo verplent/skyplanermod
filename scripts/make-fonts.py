@@ -1,5 +1,5 @@
 """Makes the mod's fonts from Noto Sans, which the desktop planner shows on Linux. Symbols it lacks, like ◆ and ✓, come
-from Noto Sans Math.
+from Noto Sans Math and Noto Sans Symbols 2.
 
     pip install pillow fonttools
     python scripts/make-fonts.py /usr/share/fonts/noto
@@ -21,7 +21,7 @@ root = Path(__file__).parent.parent
 assets = root / 'src/client/resources/assets/skyblock-planner'
 data = root / 'src/main/resources/planner-data'
 # The sizes of the desktop planner's text, and the scales of Ui.java up to 2. Larger screens grow the size for 2.
-SIZES = (10, 12, 13, 14, 16, 20, 28)
+SIZES = (9, 10, 11, 12, 13, 14, 16, 20, 28)
 SCALES = (1, 1.5, 2)
 WEIGHTS = (('regular', 'Regular'), ('medium', 'Medium'), ('bold', 'Bold'))
 ROW = 32
@@ -34,7 +34,7 @@ for entry in library['items'] + library['others']:
     texts.append(entry['n'])
     texts += entry.get('l', [])
     texts.append(entry.get('hint', ''))
-wanted = sorted({chr(c) for c in range(33, 127)} | set('×…–—’→·◇◆▾▴▸✓‹›%') | {c for text in texts for c in text if not c.isspace()})
+wanted = sorted({chr(c) for c in range(33, 127)} | set('×…–—’→·◇◆▾▴▸✓‹›%✦♥★☆−') | {c for text in texts for c in text if not c.isspace()})
 
 for f in (assets / 'font').glob('*.json'):
     f.unlink()
@@ -46,24 +46,31 @@ sizes = sorted({round(size * scale) for size in SIZES for scale in SCALES})
 for name, weight in WEIGHTS:
     path = str(noto / f'NotoSans-{weight}.ttf')
     has = TTFont(path).getBestCmap()
-    symbols = str(noto / 'NotoSansMath-Regular.ttf')
-    has_symbol = TTFont(symbols).getBestCmap()
-    # Letters that neither has come from the game's own font.
-    letters = [c for c in wanted if ord(c) in has or ord(c) in has_symbol]
+    symbols = [str(noto / f'{name}-Regular.ttf') for name in ('NotoSansMath', 'NotoSansSymbols2')]
+    has_symbol = [TTFont(file).getBestCmap() for file in symbols]
+
+    def source(letter):
+        """The font a letter comes from: 0 is Noto Sans, then the symbol fonts, None if none has it."""
+        for index, cmap in enumerate([has] + has_symbol):
+            if ord(letter) in cmap:
+                return index
+        return None
+
+    # Letters that none has come from the game's own font.
+    letters = [c for c in wanted if source(c) is not None]
     rows = [''.join(letters[i:i + ROW]).ljust(ROW, '\0') for i in range(0, len(letters), ROW)]
     for size in sizes:
         font = ImageFont.truetype(path, size)
-        symbol = ImageFont.truetype(symbols, size)
+        faces = [font] + [ImageFont.truetype(file, size) for file in symbols]
         ascent, descent = font.getmetrics()
-        # The baselines of the two fonts on the same line.
-        drop = ascent - symbol.getmetrics()[0]
         width, height = 2 * size, ascent + descent
         sheet = Image.new('RGBA', (ROW * width, len(rows) * height))
         for y, row in enumerate(rows):
             for x, letter in enumerate(row.rstrip('\0')):
                 cell = Image.new('L', (width, height))
-                face = font if ord(letter) in has else symbol
-                ImageDraw.Draw(cell).text((0, 0 if face is font else drop), letter, 255, face)
+                face = faces[source(letter)]
+                # The baselines of the fonts on the same line.
+                ImageDraw.Draw(cell).text((0, ascent - face.getmetrics()[0]), letter, 255, face)
                 # The game makes a letter one wider than what it can see of it. This pixel is too faint for anyone else.
                 end = max(0, min(width - 1, round(face.getlength(letter)) - 2))
                 cell.putpixel((end, 0), max(1, cell.getpixel((end, 0))))
