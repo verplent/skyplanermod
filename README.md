@@ -1,6 +1,6 @@
 # SkyBlock Planner Mod
 
-The whole [SkyBlock Planner](https://github.com/verplent/skyblock-planner) inside Minecraft, as a [Fabric](https://fabricmc.net) mod for Minecraft 26.2 and 26.3. The same files run on Windows and Linux.
+The recipes and pins of the [SkyBlock Planner](https://github.com/verplent/skyblock-planner) inside Minecraft, drawn by the game itself, as a [Fabric](https://fabricmc.net) mod for Minecraft 26.2 and 26.3. The same files run on Windows and Linux.
 
 ## Install
 
@@ -11,38 +11,35 @@ You only do this once. Every time the game starts, the loader gets the newest ve
 
 `skyblock-planner-mod-<your Minecraft version>-….jar` is the mod without the loader, for those who want to stay on one version. Only put one of the two into the folder.
 
-On the first start, the mod downloads the browser that shows the planner (Chromium, through [MCEF Modern](https://modrinth.com/mod/mcef-modern), which is part of the mod). It is ready a bit later, and the planner shows how far it is.
+The planner is made of the game's own screens, without a browser, so it opens at once and needs nothing extra to download.
 
 ## Use
 
 - **Right shift**, `/sp` or `/skyplanner` opens the planner. `/sp hyperion` searches for that right away. The key can be changed in the planner's settings, and also removed in the game's controls. If another mod opens its menu with the same key or takes it away, it still opens the planner.
-- **Your progress is the same in the desktop planner**, if that is installed. Changes go both ways while both are open, and nothing is lost if one was closed.
-- **Just type** to search, or press **Ctrl + F**.
-- **Escape** closes the planner. It stays on the page where you were.
-- **Ctrl and +, − or the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
+- **Your pins are the same in the desktop planner**, if that is installed. Changes go both ways while both are open, and nothing is lost if one was closed.
+- **The item library** has every item of SkyBlock. **Just type** to search, and **Enter** opens the first result.
+- **An item's page** shows its crafting or forge recipe and everything it takes, down to the raw materials, counting what you carry. Click an ingredient to open its page, and **Back** or the back button of the mouse goes back.
+- **Pin** an item to keep its missing materials on the Pinned page and over the game.
+- **Escape** closes the planner.
+- **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
 - **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.
 - **Overlay settings** in the planner's settings, or `/sp overlays`, shows the pinned items, the timer and the pop-ups over the game. Drag them to where you want them, change the color of their background and how much you see through it, and turn each of them or all of them on or off.
-- **The timer and the pop-ups for events** are shown over the game. Drag the timer by its dots while the planner is open.
-- **The Glass theme** lets you see the game through the planner. You can then also move it by its top bar and make it as large as the window.
+- **The timer** opens from the side menu and stays over the game. Scroll over its hours, minutes or seconds to change them. When it ends, it rings and shows a pop-up. Drag it while the planner is open.
+- **Move the planner** by its top bar.
 
-These are the pages of the desktop app, so everything in it is also here. Their updates arrive through the same update button. Updates of the mod itself arrive through the loader.
-
-Your progress is separate from the desktop app's. To take it along, use Export in the settings of the app and Import in those of the mod. The browser keeps it in `config/mcef-modern/cache`, everything else is in `config/skyblock-planner`.
+The other pages of the desktop app, like the HotM tree, the museum and the calendar, are not in the mod. Updates of the mod arrive through the loader. Everything the mod keeps is in `config/skyblock-planner`.
 
 ## Change the mod
 
 | Folder | What's in it |
 | --- | --- |
-| `src/client` | What the desktop app does for its pages, in the game: `PlannerApp` runs them, `PageServer` hands them out, `PageView` draws them, `PageEvents` has links, questions and files |
-| `src/client/resources/planner-bridge.js` | The first script of every page, which connects it to the mod |
-| `src/main` | The updates, the API key and the materials of the pinned recipes, without any Minecraft code |
-| `src/main/resources/planner-data` | The recipes for the pinned recipes, as JSON |
+| `src/client` | The planner in the game: `PlannerScreen` has its pages, `PlannerApp` the pins, pop-ups and settings, `Timer` the timer, `PinHud` and `OverlayScreen` what is shown over the game, and `Ui` draws all of it |
+| `src/main` | The recipes, the materials of an item, the settings and the file shared with the desktop planner, without any Minecraft code |
+| `src/main/resources/planner-data` | The items and recipes, as JSON |
 | `loader` | The jar for the `mods` folder: `Builds` finds and downloads the newest build, `PlannerLoader` adds it to the game |
 | `src/test` | Tests of `src/main` |
 | `src/gametest` | Starts the real game, uses the planner and takes screenshots |
-| `versions` | What differs for each Minecraft version: Minecraft, Fabric API and the browser, in `gradle.properties` |
-
-The planner's pages come from a release of the desktop planner. To ship newer ones, change `planner_version`, `planner_native` and `planner_sha512` in `gradle.properties` to what the `update.json` of that release says. When `planner_native` changes, the pages expect something new from the app around them, so look at what changed in `src-tauri` first.
+| `versions` | What differs for each Minecraft version: Minecraft and Fabric API, in `gradle.properties` |
 
 You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` makes the jars for every Minecraft version; the others need the version first:
 
@@ -57,7 +54,7 @@ One source tree serves every Minecraft version, through [Stonecutter](https://st
 
 Each loader only takes builds for its own version: it reads `build-<version>.properties` of the release. `build.properties` is the one for 26.3, for the loaders from before there was one for each version.
 
-The recipes for the pins come from the desktop planner. After it changed there, run this with [Node.js](https://nodejs.org) and commit the result:
+The items and recipes come from the desktop planner. After it changed there, run this with [Node.js](https://nodejs.org) and commit the result:
 
 ```
 node scripts/export-data.js ../skyblock-planner

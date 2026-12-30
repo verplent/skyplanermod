@@ -40,7 +40,7 @@ final class PinHud {
 		if (screen instanceof PlannerScreen || screen instanceof OverlayScreen) return; // They draw the overlays themselves.
 		Ui ui = new Ui(graphics);
 		if (app.overlays().shown(Overlays.Kind.PINS)) drawPins(ui, false);
-		app.drawOverlays(ui, graphics, false);
+		app.drawOverlays(ui, false, -1, -1);
 		ui.end();
 	}
 

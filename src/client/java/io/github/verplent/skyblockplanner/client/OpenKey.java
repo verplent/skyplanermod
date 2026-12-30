@@ -74,13 +74,11 @@ final class OpenKey {
 
 	static void choose() {
 		choosing = !choosing && Minecraft.getInstance().gui.screen() instanceof PlannerScreen;
-		PlannerClient.app().showOpenKey();
 	}
 
 	static void reset() {
 		choosing = false;
 		set(mapping.getDefaultKey());
-		PlannerClient.app().showOpenKey();
 	}
 
 	static boolean isChoosing() {
@@ -92,7 +90,6 @@ final class OpenKey {
 		if (!choosing) return;
 		choosing = false;
 		if (key != null) set(key);
-		PlannerClient.app().showOpenKey();
 	}
 
 	// ---- Opening the planner ----
@@ -106,7 +103,6 @@ final class OpenKey {
 		boolean controls = client.gui.screen() instanceof KeyBindsScreen;
 		if (controls && inControls != null && !bound.equals(inControls)) {
 			remember(bound);
-			PlannerClient.app().showOpenKey();
 		}
 		inControls = controls ? bound : null;
 

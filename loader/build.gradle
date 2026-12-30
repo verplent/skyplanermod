@@ -9,12 +9,6 @@ version = "${mod_version}.${System.getenv('GITHUB_RUN_NUMBER') ?: 0}"
 repositories {
 	mavenCentral()
 	maven { url = 'https://maven.fabricmc.net/' }
-	exclusiveContent {
-		forRepository {
-			maven { url = 'https://api.modrinth.com/maven' }
-		}
-		filter { includeGroup 'maven.modrinth' }
-	}
 }
 
 dependencies {
@@ -45,13 +39,7 @@ jar {
 }
 
 gradle.minecraftVersions.each { String minecraft ->
-	def settings = new Properties()
-	rootProject.file("versions/${minecraft}/gradle.properties").withInputStream { settings.load(it) }
-	def mcef = settings.getProperty('mcef_version')
 	def mod = project(":${minecraft}")
-
-	def browser = configurations.create("browser${minecraft}") { transitive = false }
-	dependencies.add(browser.name, "maven.modrinth:mcef-modern:${mcef}")
 
 	// What the loader reads to find a build. It is also published next to every build, as build-<version>.properties.
 	def buildInfo = tasks.register("buildInfo${minecraft}") {
@@ -75,7 +63,7 @@ gradle.minecraftVersions.each { String minecraft ->
 	def loaderJar = tasks.register("jar${minecraft}", Jar) {
 		archiveBaseName = "skyblock-planner-loader-${minecraft}"
 		from sourceSets.main.output
-		def values = [version: project.version, minecraft: minecraft, loader: loader_version, browser: "mcef-modern-${mcef}.jar"]
+		def values = [version: project.version, minecraft: minecraft, loader: loader_version]
 		inputs.properties values
 		from('src/main/resources/fabric.mod.json') {
 			expand values
@@ -88,9 +76,6 @@ gradle.minecraftVersions.each { String minecraft ->
 			from(mod.tasks.named('jar')) {
 				rename { 'planner.jar' }
 			}
-		}
-		into('META-INF/jars') {
-			from browser
 		}
 		from(rootProject.file('LICENSE'))
 	}

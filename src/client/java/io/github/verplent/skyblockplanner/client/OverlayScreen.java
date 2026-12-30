@@ -79,8 +79,8 @@ final class OverlayScreen extends Screen {
 		super.extractRenderState(graphics, x, y, delta);
 		Ui ui = new Ui(graphics);
 		places.put(Kind.PINS, pins.drawPins(ui, true));
-		places.put(Kind.TIMER, app.drawTimer(ui, graphics, true));
-		places.put(Kind.NOTES, app.drawNotes(ui, graphics, true));
+		places.put(Kind.TIMER, app.drawTimer(ui, true, -1, -1));
+		places.put(Kind.NOTES, app.drawNotes(ui, true, -1, -1));
 		Kind marked = dragged != null ? dragged : overPanel() ? null : under();
 		for (Kind kind : Kind.values()) {
 			Rectangle place = places.get(kind);
@@ -138,12 +138,10 @@ final class OverlayScreen extends Screen {
 				ui.box(at, middle - size / 2, size, size, size / 2, 0xFF000000 | color, overlays.color(kind) == color ? Ui.ACCENT : 0xFF6A6A72);
 				next.add(new Control(kind + " color " + i, new Rectangle(at, middle - size / 2, size, size), false, part -> {
 					overlays.color(kind, color);
-					app.showBackgrounds();
 				}));
 			}
 			button(ui, next, kind + " reset", "Reset", right, middle, () -> {
 				overlays.reset(kind);
-				app.showBackgrounds();
 			});
 		}
 		middle += row + ui.px(4);
@@ -175,7 +173,6 @@ final class OverlayScreen extends Screen {
 		ui.text(percent + "%", x + w + ui.px(12), middle, 12, false, Ui.TEXT);
 		next.add(new Control(kind + " opacity", new Rectangle(x, middle - ui.px(12), w, ui.px(24)), true, part -> {
 			overlays.opacity(kind, (int) Math.round(part * 100));
-			app.showBackgrounds();
 		}));
 	}
 

@@ -56,14 +56,16 @@ public final class PlannerClient implements ClientModInitializer {
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			app.tick();
 			if (openOverlays) {
 				client.gui.setScreen(new OverlayScreen(app, hud, false));
 				openOverlays = false;
 			}
 			if (OpenKey.pressed(client)) open = "";
 			if (open != null) {
-				client.gui.setScreen(new PlannerScreen(app));
+				// The screen takes the search when it is made.
 				app.search(open);
+				client.gui.setScreen(new PlannerScreen(app));
 				open = null;
 			}
 			OpenKey.endTick(client);

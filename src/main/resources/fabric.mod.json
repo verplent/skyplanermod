@@ -3,7 +3,7 @@
   "id": "skyblock-planner",
   "version": "${version}",
   "name": "SkyBlock Planner",
-  "description": "The whole SkyBlock Planner in the game: recipes, skills, events, prices, players and calculators. Not affiliated with Hypixel or Mojang.",
+  "description": "The SkyBlock Planner in the game, drawn by the game itself: the item library, recipes, what they take, pinned items and a timer. Not affiliated with Hypixel or Mojang.",
   "authors": ["verplent"],
   "contact": {
     "homepage": "https://github.com/verplent/skyblock-planner",
@@ -12,7 +12,6 @@
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "preLaunch": ["io.github.verplent.skyblockplanner.client.FontLibrary"],
     "client": ["io.github.verplent.skyblockplanner.client.PlannerClient"]
   },
   "mixins": ["skyblock-planner.mixins.json"],
@@ -20,7 +19,6 @@
     "fabricloader": ">=${loader}",
     "minecraft": "~${minecraft}",
     "java": ">=25",
-    "fabric-api": "*",
-    "mcef-modern": ">=${browser}"
+    "fabric-api": "*"
   }
 }

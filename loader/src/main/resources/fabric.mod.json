@@ -14,9 +14,6 @@
   "languageAdapters": {
     "skyblock-planner-loader": "io.github.verplent.skyblockplanner.loader.PlannerLoader"
   },
-  "jars": [
-    {"file": "META-INF/jars/${browser}"}
-  ],
   "depends": {
     "fabricloader": ">=${loader}",
     "minecraft": "~${minecraft}",

@@ -18,7 +18,7 @@ import net.minecraft.resources.Identifier;
 /**
  * Draws in the look of the desktop planner. It works in pixels of the window and not in the game's GUI scale, so that
  * letters and round corners are as fine as in the app. {@link #px} turns the app's sizes into pixels. The planner
- * itself is drawn by {@link PageView}.
+ * itself is drawn by {@link PlannerScreen}.
  */
 final class Ui {
 	static final int CARD = 0xFF19191B;
@@ -54,6 +54,19 @@ final class Ui {
 		this.scale = scaleFor(height);
 		graphics.pose().pushMatrix();
 		graphics.pose().scale(1f / client.getWindow().getGuiScale());
+	}
+
+	/** Only for sizes: nothing can be drawn with it. */
+	private Ui(Minecraft client) {
+		this.graphics = null;
+		this.font = client.font;
+		this.width = client.getWindow().getWidth();
+		this.height = client.getWindow().getHeight();
+		this.scale = scaleFor(height);
+	}
+
+	static Ui measuring() {
+		return new Ui(Minecraft.getInstance());
 	}
 
 	void end() {

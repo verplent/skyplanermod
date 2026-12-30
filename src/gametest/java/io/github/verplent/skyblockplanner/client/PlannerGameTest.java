@@ -2,16 +2,17 @@ package io.github.verplent.skyblockplanner.client;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.verplent.skyblockplanner.PlannerData;
 import io.github.verplent.skyblockplanner.SharedProgress;
 import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -20,7 +21,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.network.chat.Component;
@@ -41,7 +41,6 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	private ClientGameTestContext context;
 	private boolean otherMod;
-	private int answers;
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -57,30 +56,30 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			context.getInput().resizeWindow(1920, 1080);
 			loadedByTheLoader();
 
-			// The first start downloads the browser.
+			// Nothing to download or start: the planner is there at once.
 			press(InputConstants.KEY_RSHIFT);
 			context.waitForScreen(PlannerScreen.class);
-			context.waitTicks(5);
-			context.takeScreenshot("start");
-			waitFor("the planner", 600, client -> app().planner() != null || app().failed());
-			check(!context.computeOnClient(client -> app().failed()), "The planner did not start");
-			waitFor("the first picture", 60, client -> app().planner().painted());
 			// The new diamonds unlock recipes, and the pop-ups about that would cover the planner.
 			context.runOnClient(client -> client.gui.toastManager().clear());
 			settle();
-			context.takeScreenshot("overview");
+			context.takeScreenshot("library");
+			getsLetters();
 
 			// Without the planner's font, the game falls back to its own and only writes that to the log.
 			int width = context.computeOnClient(client -> client.font.width(Component.literal("SkyBlock").withStyle(
 					Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyblock-planner", "semibold_42"))))));
 			check(width > 150, "The planner's font was not loaded");
-			context.runOnClient(client -> FontCheck.run());
 
+			int items = context.computeOnClient(client -> PlannerClient.data().items().size());
+			check(screen().results().size() == items, "The library shows " + screen().results().size() + " of " + items + " items");
 			mouseIsWhereItLooks();
 			everyPageOpens();
-			keyboardAndMouse();
+			everyItemOpens();
+			search();
+			itemPage();
+			pinned();
+			scrolling();
 			timerAndPopups();
-			links();
 			sizes();
 			choosesTheKey();
 			sharesWithTheApp();
@@ -99,11 +98,11 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		String version = FabricLoader.getInstance().getModContainer("skyblock-planner").orElseThrow().getMetadata().getVersion().getFriendlyString();
 		check(version.equals(expected), "The loader took version " + version);
 		check(!Files.exists(FabricLoader.getInstance().getConfigDir().resolve("skyblock-planner/builds/starting")), "The loader does not know that the game started");
+		check(FabricLoader.getInstance().getModContainer("mcef-modern").isEmpty(), "The browser is still part of the mod");
 	}
 
-	/** Points at the same place of the picture in many sizes, and asks the page where the mouse is. */
+	/** Clicks the side menu in many sizes of the window and of the game's GUI. */
 	private void mouseIsWhereItLooks() {
-		ask("addEventListener('mousemove', (event) => { window.mouseAt = [event.clientX / innerWidth, event.clientY / innerHeight]; }, true); return {};");
 		int[][] sizes = {{2560, 1440}, {2540, 1389}, {1366, 768}, {854, 480}, {1920, 1080}};
 		int[] guiScales = {3, 3, 2, 0, 0};
 		for (int i = 0; i < sizes.length; i++) {
@@ -113,79 +112,43 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				client.options.guiScale().set(guiScale);
 				client.resizeGui();
 			});
-			for (int zoom : new int[] {1, 0}) {
-				context.runOnClient(client -> app().zoom(zoom));
-				settle();
-				PageView page = context.computeOnClient(client -> app().planner());
-				for (double part : new double[] {0.1, 0.9}) {
-					double x = Math.floor(page.width * part);
-					double y = Math.floor(page.height * part);
-					context.getInput().setCursorPos(page.x + x - 9, page.y + y - 9);
-					context.waitTicks(2);
-					context.getInput().setCursorPos(page.x + x, page.y + y);
-					context.waitTicks(4);
-					var at = ask("return { at: window.mouseAt };").getAsJsonArray("at");
-					double off = Math.max(Math.abs(at.get(0).getAsDouble() * page.width - x), Math.abs(at.get(1).getAsDouble() * page.height - y));
-					String place = sizes[i][0] + "x" + sizes[i][1] + ", zoom " + zoom + ", " + part;
-					System.out.println("Mouse at " + place + " is off by " + off);
-					check(off <= 2.5, "The mouse is " + off + " pixels off at " + place);
-				}
-				int[] painted = context.computeOnClient(client -> page.paintedSize());
-				check(painted[0] == page.width && painted[1] == page.height, "The page was painted in " + painted[0] + "x" + painted[1]);
-			}
+			context.waitTicks(3);
+			String place = sizes[i][0] + "x" + sizes[i][1] + ", GUI scale " + guiScale;
+			clickPlanner("nav:settings");
+			check(screen().page() == PlannerScreen.Page.SETTINGS, "The click on Settings missed at " + place);
+			clickPlanner("nav:library");
+			check(screen().page() == PlannerScreen.Page.LIBRARY, "The click on the library missed at " + place);
 		}
+		context.takeScreenshot("library-1080");
 	}
 
 	private void everyPageOpens() {
-		JsonObject result = ask("""
-				const names = [];
-				const failed = [];
-				addEventListener('error', (event) => failed.push(event.message));
-				for (const button of document.querySelectorAll('.side nav button, .side button')) {
-					if (!button.textContent.trim() || button.disabled) continue;
-					button.click();
-					await new Promise((done) => setTimeout(done, 50));
-					names.push(button.textContent.trim());
-					if (document.querySelector('main').innerText.trim().length < 40) failed.push(names.at(-1) + ' is empty');
-				}
-				return { names, failed };""");
-		int count = result.getAsJsonArray("names").size();
-		System.out.println("Opened " + result);
-		check(count >= 25, "Only " + count + " pages in the sidebar");
-		check(result.getAsJsonArray("failed").isEmpty(), "Pages failed: " + result.get("failed"));
-		for (String page : List.of("Kat", "HOTM", "Museum", "Calendar", "Catacombs", "Player")) {
-			ask("""
-					[...document.querySelectorAll('.side button')].find((b) => b.textContent.toLowerCase().includes(%s.toLowerCase()))?.click();
-					return {};""".formatted(new Gson().toJson(page)));
+		for (String page : List.of("pinned", "settings", "library")) {
+			clickPlanner("nav:" + page);
 			settle();
-			context.takeScreenshot("page-" + page.toLowerCase());
+			context.takeScreenshot("page-" + page);
 		}
 	}
 
-	private void keyboardAndMouse() {
-		getsLetters();
-		// Typing anywhere goes to the search, and so does Ctrl and F. The next word replaces the last one.
-		ask("document.activeElement.blur(); return {};");
-		context.getInput().typeChars("hyp");
-		settle();
-		check(searched().equals("hyp"), "Typing does not open the search: " + searched());
-		ask("document.activeElement.blur(); return {};");
-		context.getInput().holdControl();
-		press(InputConstants.KEY_F);
-		context.getInput().releaseControl();
-		settle();
-		check(ask("return { id: document.activeElement.id };").get("id").getAsString().equals("v7query"), "Ctrl and F does not open the search");
-		context.getInput().typeChars("ö");
-		settle();
-		check(searched().equals("ö"), "Ctrl and F does not select the old search: " + searched());
-		ask("document.getElementById('v7query').value = ''; return {};");
+	/** Draws the page of every tenth item, which would end the game if one of them could not be drawn. */
+	private void everyItemOpens() {
+		List<String> names = context.computeOnClient(client -> new ArrayList<>(PlannerClient.data().items().keySet()));
+		for (int i = 0; i < names.size(); i += 10) {
+			String name = names.get(i);
+			context.runOnClient(client -> screen().openItem(name));
+			context.waitTick();
+			check(Objects.equals(screen().item(), name), "The page of " + name + " did not open");
+		}
+		context.runOnClient(client -> screen().show(PlannerScreen.Page.LIBRARY));
+	}
 
-		click("#v7query");
+	private void search() {
 		context.getInput().typeChars("diamondx");
 		press(InputConstants.KEY_BACKSPACE);
+		context.waitTicks(2);
+		check(screen().query().equals("diamond"), "Typing does not work: " + screen().query());
+		check(!screen().results().isEmpty() && screen().results().getFirst().toLowerCase().startsWith("diamond"), "Bad results: " + first(screen().results()));
 		settle();
-		String typed = ask("return { text: document.getElementById('v7query').value };").get("text").getAsString();
-		check(typed.equals("diamond"), "Typing does not work: " + typed);
 		context.takeScreenshot("search");
 
 		// Ctrl and A selects the text, so the next letters replace it. Enter opens the first result.
@@ -193,67 +156,120 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		press(InputConstants.KEY_A);
 		context.getInput().releaseControl();
 		context.getInput().typeChars("hyperion");
-		settle();
-		typed = ask("return { text: document.getElementById('v7query').value };").get("text").getAsString();
-		check(typed.equals("hyperion"), "Ctrl and A does not work: " + typed);
+		context.waitTicks(2);
+		check(screen().query().equals("hyperion"), "Ctrl and A does not work: " + screen().query());
 		press(InputConstants.KEY_RETURN);
+		check(screen().page() == PlannerScreen.Page.ITEM && "Hyperion".equals(screen().item()), "Enter does not open the result: " + screen().item());
 		settle();
-		check(ask("return { title: document.querySelector('main').innerText };").get("title").getAsString().contains("Hyperion"), "Enter does not open the result");
-
-		// Opens the recipe and pins it. The game shows what is missing.
-		ask("document.getElementById('v7query').value = ''; state.selected = 'Titanium Drill DR-X555'; page = 'recipe'; render(); return {};");
-		settle();
-		click("#pinRecipe");
-		waitFor("the pin", 30, client -> app().pins().contains("Titanium Drill DR-X555"));
-		settle();
-		context.takeScreenshot("recipe");
-
-		// The question of a page, and the list of a drop-down menu.
-		ask("setTimeout(() => { window.answer = confirm('Reset only this recipe?'); }, 2000); return {};");
-		waitFor("the question", 30, client -> client.gui.screen() instanceof ConfirmScreen);
-		context.takeScreenshot("question");
-		context.clickScreenButton("gui.yes");
-		context.waitForScreen(PlannerScreen.class);
-		getsLetters();
-		check(ask("return { answer: window.answer };").get("answer").getAsBoolean(), "The page got no answer");
-		ask("document.getElementById('nucleusNav')?.click(); [...document.querySelectorAll('.side button')].find((b) => /nucleus/i.test(b.textContent))?.click(); return {};");
-		settle();
-		click("#nucItem");
-		settle();
-		context.takeScreenshot("list");
-		press(InputConstants.KEY_RETURN);
+		context.takeScreenshot("item");
 	}
 
-	/** Most links of the planner are for a new window, which the game's browser does not have. */
-	private void links() {
-		List<String> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
-		context.runOnClient(client -> PageEvents.opener = link -> opened.add(link.toString()));
-		String[][] links = {{"https://example.com/new-window", "_blank"}, {"https://example.com/same-window", ""}};
-		for (String[] link : links) {
-			ask("""
-					const a = document.createElement('a');
-					a.id = 'testLink'; a.href = %s; a.target = %s; a.textContent = 'Link';
-					a.style.cssText = 'position:fixed;left:45%%;top:45%%;z-index:99999;padding:30px;background:red';
-					document.body.append(a);
-					return {};""".formatted(new Gson().toJson(link[0]), new Gson().toJson(link[1])));
-			click("#testLink");
-			waitFor("the link " + link[0], 20, client -> opened.contains(link[0]));
-			ask("document.getElementById('testLink').remove(); return {};");
+	private void itemPage() {
+		// The run of the developer test keeps the pins of the last one.
+		context.runOnClient(client -> {
+			app().pin("Hyperion", false);
+			app().pin("Titanium Drill DR-X555", false);
+		});
+		clickPlanner("pin");
+		check(app().pins().contains("Hyperion"), "The pin did not work: " + app().pins());
+
+		// An ingredient opens its own page, and Back goes to the item again.
+		String ingredient = context.computeOnClient(client -> {
+			PlannerData.Recipe recipe = PlannerClient.data().recipe("Hyperion");
+			return recipe.slots().stream().filter(Objects::nonNull).findFirst().orElseThrow();
+		});
+		int slot = context.computeOnClient(client -> PlannerClient.data().recipe("Hyperion").slots().indexOf(ingredient));
+		clickPlanner("slot:" + slot);
+		check(ingredient.equals(screen().item()), "The ingredient did not open: " + screen().item() + " instead of " + ingredient);
+		settle();
+		context.takeScreenshot("ingredient");
+		clickPlanner("back");
+		check("Hyperion".equals(screen().item()), "Back did not go to the item: " + screen().item());
+
+		// What is carried counts: the diamonds are part of the drill.
+		context.runOnClient(client -> screen().openItem("Titanium Drill DR-X555"));
+		settle();
+		boolean counted = context.computeOnClient(client -> {
+			var plan = io.github.verplent.skyblockplanner.Materials.plan(PlannerClient.data(), "Titanium Drill DR-X555", 1, Inventory.count(PlannerClient.data()));
+			List<io.github.verplent.skyblockplanner.Materials.Node> nodes = new ArrayList<>(List.of(plan.root()));
+			for (int i = 0; i < nodes.size(); i++) nodes.addAll(nodes.get(i).children());
+			return nodes.stream().anyMatch(node -> node.have() > 0);
+		});
+		check(counted, "The carried diamonds do not count for the drill");
+		clickPlanner("pin");
+		check(app().pins().contains("Titanium Drill DR-X555"), "The drill was not pinned: " + app().pins());
+		context.takeScreenshot("recipe");
+
+		// Forge recipes have their own look.
+		context.runOnClient(client -> screen().openItem("Gemstone Drill LT-522"));
+		settle();
+		context.takeScreenshot("forge");
+		// The mouse button for Back.
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_4);
+		context.waitTicks(2);
+		check("Titanium Drill DR-X555".equals(screen().item()), "The mouse button for Back did not go back: " + screen().item());
+	}
+
+	private void pinned() {
+		clickPlanner("nav:pinned");
+		settle();
+		context.takeScreenshot("pinned");
+		reveal("~unpin:Hyperion");
+		clickPlanner("unpin:Hyperion");
+		check(!app().pins().contains("Hyperion"), "Unpin did not work: " + app().pins());
+		reveal("~open:Titanium Drill DR-X555");
+		clickPlanner("open:Titanium Drill DR-X555");
+		check("Titanium Drill DR-X555".equals(screen().item()), "Open did not open the pin");
+		clickPlanner("nav:library");
+	}
+
+	private void scrolling() {
+		context.runOnClient(client -> screen().setQuery(""));
+		int[] at = middleOf("nav:library");
+		context.getInput().setCursorPos(at[0] + 600, at[1] + 300);
+		context.waitTicks(2);
+		for (int i = 0; i < 4; i++) {
+			context.getInput().scroll(-1);
+			context.waitTicks(1);
 		}
-		ask("window.open('https://example.com/opened'); return {};");
-		waitFor("window.open", 20, client -> opened.contains("https://example.com/opened"));
-		check(opened.size() == 3, "Links were opened more than once: " + opened);
-		check(ask("return { here: !!document.getElementById('v7query') };").get("here").getAsBoolean(), "The planner went away");
-		context.runOnClient(client -> PageEvents.opener = link -> Blaze3D.openUri(link));
+		check(screen().scrolled() > 0, "The mouse wheel does not scroll");
+		settle();
+		context.takeScreenshot("scrolled");
+		press(InputConstants.KEY_HOME);
+		check(screen().scrolled() == 0, "Home does not go to the top");
 	}
 
 	private void timerAndPopups() {
-		JsonObject key = ask("return await plannerPlayers.saveKey('not a key');");
-		check(key.get("code").getAsString().equals("bad-key"), "The page and the mod do not understand each other: " + key);
-		click("#timerButton");
-		ask("await plannerNotifications.show([{ title: 'Dark Auction', text: 'In 5 min' }], false); return {};");
+		Timer timer = app().timer();
+		clickPlanner("nav:timer");
+		check(timer.open(), "The timer did not open");
 		settle();
+		clickTimer("toggle");
+		check(timer.running(), "The timer did not start");
+		settle();
+		check(timer.remaining() < 300, "The timer does not count: " + timer.remaining());
 		context.takeScreenshot("timer");
+		clickTimer("reset");
+		check(!timer.running() && timer.remaining() == 300, "Reset did not work");
+		// Scrolling over the minutes changes them.
+		Rectangle minutes = timerControl("minutes");
+		context.getInput().setCursorPos(minutes.getCenterX(), minutes.getCenterY());
+		context.waitTicks(2);
+		for (int i = 0; i < 4; i++) {
+			context.getInput().scroll(-1);
+			context.waitTicks(1);
+		}
+		check(timer.remaining() == 60, "Scrolling did not change the minutes: " + timer.remaining());
+		context.runOnClient(client -> timer.change(1, -1)); // To one second.
+		check(timer.remaining() == 1, "The timer is at " + timer.remaining());
+		clickTimer("toggle");
+		waitFor("the end of the timer", 10, client -> timer.ringing());
+		check(!app().notes().isEmpty(), "There is no pop-up for the end of the timer");
+		settle();
+		context.takeScreenshot("timer-done");
+		clickTimer("toggle");
+		check(!timer.ringing(), "Stop did not stop the ringing");
+		context.runOnClient(client -> timer.change(2, 299)); // Back to five minutes.
 	}
 
 	private void sizes() {
@@ -264,52 +280,94 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		settle();
 		context.takeScreenshot("large-window");
 		context.getInput().resizeWindow(1920, 1080);
-		int before = context.computeOnClient(client -> app().planner().width);
+		float before = app().size();
 		context.getInput().holdControl();
 		press(InputConstants.KEY_MINUS);
 		context.getInput().releaseControl();
 		settle();
 		context.takeScreenshot("zoomed-out");
-		check(context.computeOnClient(client -> app().planner().width) <= before, "The planner did not get smaller");
+		check(app().size() < before, "The planner did not get smaller");
 		context.runOnClient(client -> app().zoom(0));
 	}
 
-	private void openings() {
-		context.runOnClient(client -> client.player.connection.sendCommand("sp hyperion"));
-		context.waitForScreen(PlannerScreen.class);
+	/** In the settings of the planner. */
+	private void choosesTheKey() {
+		clickPlanner("nav:settings");
+		clickPlanner("channel");
+		check(app().actionsBuilds(), "The switch for Actions builds did not turn on");
+		clickPlanner("channel");
+		check(!app().actionsBuilds(), "The switch for Actions builds did not turn off");
+		clickPlanner("key-change");
+		check(OpenKey.isChoosing(), "The planner does not wait for a key");
 		settle();
-		context.takeScreenshot("command");
-		check(ask("return { text: document.getElementById('v7query').value };").get("text").getAsString().equals("hyperion"), "/sp did not search");
+		context.takeScreenshot("choose-key");
+		press(InputConstants.KEY_ESCAPE);
+		check(openKey().equals("Right Shift"), "Escape did not keep the key: " + openKey());
+		check(context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen), "Escape closed the planner while choosing");
+		clickPlanner("key-change");
+		press(InputConstants.KEY_K);
+		check(openKey().equals("K"), "The key was not changed: " + openKey());
+		settle();
+		context.takeScreenshot("chosen-key");
 		close();
-
-		otherMod = true;
-		context.getInput().holdKeyFor(InputConstants.KEY_RSHIFT, 2);
+		check(!opensWith(InputConstants.KEY_RSHIFT), "The old key still opens the planner");
+		check(opensWith(InputConstants.KEY_K), "The new key does not open the planner");
+		close();
+		// Held down a bit too long, the key should not type its letter into the search.
+		context.getInput().holdKey(InputConstants.KEY_K);
+		context.waitForScreen(PlannerScreen.class);
+		context.getInput().typeChars("kkk");
 		context.waitTicks(2);
-		otherMod = false;
-		check(context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen), "The other mod's menu is in the way");
-		close();
-
-		// OneConfig does this while the game starts, if its menu has the same key.
-		bind(InputConstants.UNKNOWN);
-		check(opensWithRightShift(), "The key is gone after another mod removed it");
-		close();
-		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
-		context.setScreen(() -> new KeyBindsScreen(null, Minecraft.getInstance().options));
+		check(screen().query().isEmpty(), "The key that opens the planner is typed into the search: " + screen().query());
+		context.getInput().releaseKey(InputConstants.KEY_K);
 		context.waitTicks(2);
+		context.getInput().typeChars("k");
+		context.waitTicks(2);
+		check(screen().query().equals("k"), "Typing after opening does not search: " + screen().query());
+		context.runOnClient(client -> screen().setQuery(""));
+		close();
 		bind(InputConstants.UNKNOWN);
-		context.setScreen(() -> null);
-		check(!opensWithRightShift(), "The key still works after it was removed in the controls");
-		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
+		check(opensWith(InputConstants.KEY_K), "The new key is gone after another mod removed it");
+		clickPlanner("nav:settings");
+		clickPlanner("key-reset");
+		check(openKey().equals("Right Shift"), "The key was not reset: " + openKey());
+		clickPlanner("nav:library");
+	}
+
+	private String openKey() {
+		return context.computeOnClient(client -> (String) OpenKey.state().get("name"));
+	}
+
+	/** Only gradlew runLoaderGameTest has a folder like the one of the desktop planner. */
+	private void sharesWithTheApp() {
+		if (System.getProperty("skyblock-planner.desktop") == null) return;
+		SharedProgress shared = new SharedProgress(SharedProgress.desktopFolder());
+		String key = PlannerApp.PROGRESS;
+		check(app().pins().contains("Divan's Drill"), "The pin of the app is missing: " + app().pins());
+		waitFor("the game's pin in the file", 30, client -> shared.read().getAsJsonObject("data").get(key).getAsString().contains("Titanium Drill DR-X555"));
+		JsonObject data = shared.read().getAsJsonObject("data");
+		JsonObject state = new Gson().fromJson(data.get(key).getAsString(), JsonObject.class);
+		check("Titanium Drill DR-X555".equals(state.get("selected").getAsString()), "The rest of the app's progress is gone: " + state);
+		close();
+		state.getAsJsonArray("pins").add("Gemstone Drill LT-522");
+		data.addProperty(key, state.toString());
+		try {
+			shared.write(data);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		// Also while the planner is closed, so that the pins on the screen are right.
+		waitFor("the app's new pin", 30, client -> app().pins().contains("Gemstone Drill LT-522"));
+		check(opensWith(InputConstants.KEY_RSHIFT), "The planner does not open");
+		settle();
 	}
 
 	/** Everything on the screen for the overlays. The screenshots show how they look. */
 	private void overlays() {
 		Overlays overlays = app().overlays();
 		check(opensWithRightShift(), "The planner does not open");
-		ask("document.getElementById('settings').open = true; document.getElementById('overlaySettings').scrollIntoView({ block: 'center' }); return {};");
-		settle();
-		context.takeScreenshot("overlay-settings-button");
-		click("#overlaySettings");
+		clickPlanner("nav:settings");
+		clickPlanner("edit-overlays");
 		context.waitForScreen(OverlayScreen.class);
 		settle();
 		context.takeScreenshot("overlays");
@@ -365,6 +423,106 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		close();
 	}
 
+	private void openings() {
+		context.runOnClient(client -> client.player.connection.sendCommand("sp hyperion"));
+		context.waitForScreen(PlannerScreen.class);
+		settle();
+		context.takeScreenshot("command");
+		check(screen().query().equals("hyperion"), "/sp did not search: " + screen().query());
+		check(!screen().results().isEmpty() && screen().results().getFirst().equals("Hyperion"), "/sp found " + first(screen().results()));
+		close();
+
+		otherMod = true;
+		context.getInput().holdKeyFor(InputConstants.KEY_RSHIFT, 2);
+		context.waitTicks(2);
+		otherMod = false;
+		check(context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen), "The other mod's menu is in the way");
+		close();
+
+		// OneConfig does this while the game starts, if its menu has the same key.
+		bind(InputConstants.UNKNOWN);
+		check(opensWithRightShift(), "The key is gone after another mod removed it");
+		close();
+		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
+		context.setScreen(() -> new KeyBindsScreen(null, Minecraft.getInstance().options));
+		context.waitTicks(2);
+		bind(InputConstants.UNKNOWN);
+		context.setScreen(() -> null);
+		check(!opensWithRightShift(), "The key still works after it was removed in the controls");
+		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
+	}
+
+	// ---- Helpers ----
+
+	private static PlannerApp app() {
+		return PlannerClient.app();
+	}
+
+	private PlannerScreen screen() {
+		return context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen screen ? screen : null);
+	}
+
+	private static String first(List<String> names) {
+		return names.isEmpty() ? "nothing" : names.getFirst();
+	}
+
+	private static void check(boolean right, String problem) {
+		if (!right) throw new AssertionError(problem);
+	}
+
+	private void press(int key) {
+		context.getInput().pressKey(key);
+		context.waitTicks(2);
+	}
+
+	private void close() {
+		press(InputConstants.KEY_ESCAPE);
+		context.waitFor(client -> client.gui.screen() == null);
+	}
+
+	private int[] middleOf(String control) {
+		context.waitTicks(1); // The controls are where the last picture had them.
+		int[] at = context.computeOnClient(client -> screen().middle(control));
+		check(at != null, "There is no " + control + " on the screen: " + screen().controlNames());
+		return at;
+	}
+
+	/** Scrolls down with the mouse wheel until the control is on the screen. */
+	private void reveal(String control) {
+		press(InputConstants.KEY_HOME);
+		int[] at = middleOf("nav:library");
+		context.getInput().setCursorPos(at[0] + 600, at[1] + 300);
+		context.waitTicks(2);
+		for (int i = 0; i < 200 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
+			context.getInput().scroll(-1);
+			context.waitTicks(1);
+		}
+		check(screen().controlNames().contains(control), "There is no " + control + " on the page: " + screen().controlNames());
+	}
+
+	/** A real click in the middle of a control of the planner. */
+	private void clickPlanner(String control) {
+		int[] at = middleOf(control);
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+	}
+
+	private Rectangle timerControl(String name) {
+		context.waitTicks(1);
+		return context.computeOnClient(client -> app().timer().controls().stream().filter(control -> control.name().equals(name))
+				.findFirst().map(Timer.Control::place).orElseThrow());
+	}
+
+	private void clickTimer(String name) {
+		Rectangle place = timerControl(name);
+		context.getInput().setCursorPos(place.getCenterX(), place.getCenterY());
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+	}
+
 	private Rectangle place(Overlays.Kind kind) {
 		return context.computeOnClient(client -> ((OverlayScreen) client.gui.screen()).place(kind));
 	}
@@ -389,79 +547,6 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 	}
 
-	/** In the settings of the planner. */
-	private void choosesTheKey() {
-		ask("document.getElementById('settings').open = true; return {};");
-		click("#openKey");
-		settle();
-		check(openKey().contains("Press a key"), "The planner does not wait for a key: " + openKey());
-		context.takeScreenshot("choose-key");
-		press(InputConstants.KEY_ESCAPE);
-		check(openKey().equals("Right Shift"), "Escape did not keep the key: " + openKey());
-		click("#openKey");
-		settle();
-		press(InputConstants.KEY_K);
-		check(openKey().equals("K"), "The key was not changed: " + openKey());
-		context.takeScreenshot("chosen-key");
-		close();
-		check(!opensWith(InputConstants.KEY_RSHIFT), "The old key still opens the planner");
-		check(opensWith(InputConstants.KEY_K), "The new key does not open the planner");
-		close();
-		// Held down a bit too long, the key should not type its letter into the search.
-		context.getInput().holdKey(InputConstants.KEY_K);
-		context.waitForScreen(PlannerScreen.class);
-		context.getInput().typeChars("kkk");
-		settle();
-		check(searched().isEmpty(), "The key that opens the planner is typed into the search: " + searched());
-		context.getInput().releaseKey(InputConstants.KEY_K);
-		context.waitTicks(2);
-		context.getInput().typeChars("k");
-		settle();
-		check(searched().equals("k"), "Typing after opening does not search: " + searched());
-		ask("document.getElementById('v7query').value = ''; return {};");
-		close();
-		bind(InputConstants.UNKNOWN);
-		check(opensWith(InputConstants.KEY_K), "The new key is gone after another mod removed it");
-		ask("document.getElementById('settings').open = true; return {};");
-		click("#openKeyReset");
-		settle();
-		check(openKey().equals("Right Shift"), "The key was not reset: " + openKey());
-		ask("document.getElementById('settings').open = false; return {};");
-	}
-
-	private String searched() {
-		return ask("return { text: document.getElementById('v7query').value };").get("text").getAsString();
-	}
-
-	private String openKey() {
-		context.waitTicks(4);
-		return ask("await new Promise((done) => setTimeout(done, 300)); return { text: document.getElementById('openKey').textContent };").get("text").getAsString();
-	}
-
-	/** Only gradlew runLoaderGameTest has a folder like the one of the desktop planner. */
-	private void sharesWithTheApp() {
-		if (System.getProperty("skyblock-planner.desktop") == null) return;
-		SharedProgress shared = new SharedProgress(SharedProgress.desktopFolder());
-		String key = "verplent-mining-planner-v2";
-		check(app().pins().contains("Divan's Drill"), "The pin of the app is missing: " + app().pins());
-		waitFor("the game's pin in the file", 30, client -> shared.read().getAsJsonObject("data").get(key).getAsString().contains("\"Titanium Drill DR-X555\",")
-				|| shared.read().getAsJsonObject("data").get(key).getAsString().contains(",\"Titanium Drill DR-X555\"]"));
-		close();
-		JsonObject data = shared.read().getAsJsonObject("data");
-		JsonObject state = new Gson().fromJson(data.get(key).getAsString(), JsonObject.class);
-		state.getAsJsonArray("pins").add("Gemstone Drill LT-522");
-		data.addProperty(key, state.toString());
-		try {
-			shared.write(data);
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
-		// Also while the planner is closed, so that the pins on the screen are right.
-		waitFor("the app's new pin", 30, client -> app().pins().contains("Gemstone Drill LT-522"));
-		check(opensWith(InputConstants.KEY_RSHIFT), "The planner does not open");
-		settle();
-	}
-
 	private void bind(InputConstants.Key key) {
 		context.runOnClient(client -> {
 			for (KeyMapping mapping : client.options.keyMappings) {
@@ -482,26 +567,6 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		return context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen);
 	}
 
-	// ---- Helpers ----
-
-	private static PlannerApp app() {
-		return PlannerClient.app();
-	}
-
-	private static void check(boolean right, String problem) {
-		if (!right) throw new AssertionError(problem);
-	}
-
-	private void press(int key) {
-		context.getInput().pressKey(key);
-		context.waitTicks(2);
-	}
-
-	private void close() {
-		press(InputConstants.KEY_ESCAPE);
-		context.waitFor(client -> client.gui.screen() == null);
-	}
-
 	/** The letters of a test always arrive. Those of a real keyboard only do while the game has asked the system for them. */
 	private void getsLetters() {
 		// With GLFW, before 26.3, the game always gets them.
@@ -509,7 +574,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> SDLKeyboard.SDL_TextInputActive(client.getWindow().handle())), "The planner would not get letters from a real keyboard");
 	}
 
-	/** The ticks of a test can be much shorter than in the game, but the browser needs real time. */
+	/** The ticks of a test can be much shorter than in the game, and some checks need real time. */
 	private void waitFor(String what, int seconds, Predicate<Minecraft> condition) {
 		long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
 		while (!context.computeOnClient(condition::test)) {
@@ -519,47 +584,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	}
 
 	private void settle() {
-		long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1200);
+		long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(600);
 		waitFor("time to pass", 60, client -> System.nanoTime() > end);
-	}
-
-	/** Runs the script in the planner's page and returns its result. */
-	private JsonObject ask(String script) {
-		String id = "result" + ++answers;
-		CompletableFuture<JsonObject> answer = new CompletableFuture<>();
-		context.runOnClient(client -> app().planner().executeJavaScript("""
-				(async () => {
-					let result;
-					try { result = await (async () => { %s })(); } catch (error) { result = { error: String(error) }; }
-					const box = document.createElement('pre');
-					box.textContent = '%s:' + JSON.stringify(result) + ':end';
-					box.className = 'test-result';
-					document.body.append(box);
-				})();""".formatted(script, id), PageServer.ORIGIN, 0));
-		waitFor("an answer to " + script, 60, client -> {
-			if (answer.isDone()) return true;
-			app().planner().getText(text -> {
-				int start = text.indexOf(id + ":");
-				int end = text.indexOf(":end", start);
-				if (start >= 0 && end > 0) answer.complete(new Gson().fromJson(text.substring(start + id.length() + 1, end), JsonObject.class));
-			});
-			return false;
-		});
-		context.runOnClient(client -> app().planner().executeJavaScript("document.querySelectorAll('.test-result').forEach((box) => box.remove())", PageServer.ORIGIN, 0));
-		JsonObject result = answer.join();
-		check(!result.has("error"), script + ": " + result);
-		return result;
-	}
-
-	/** A real click on the middle of the element. */
-	private void click(String element) {
-		JsonObject at = ask("""
-				const box = document.querySelector(%s).getBoundingClientRect();
-				return { x: (box.x + box.width / 2) / innerWidth, y: (box.y + box.height / 2) / innerHeight };""".formatted(new Gson().toJson(element)));
-		PageView page = context.computeOnClient(client -> app().planner());
-		context.getInput().setCursorPos(page.x + at.get("x").getAsDouble() * page.width, page.y + at.get("y").getAsDouble() * page.height);
-		context.waitTicks(2);
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		context.waitTicks(2);
 	}
 }
