@@ -5,9 +5,9 @@ The recipes and pins of the [SkyBlock Planner](https://github.com/verplent/skybl
 ## Install
 
 1. Install [Fabric Loader](https://fabricmc.net/use/installer/) for Minecraft 26.2 or 26.3.
-2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and `skyblock-planner-loader-<your Minecraft version>-….jar` from the [latest release](https://github.com/verplent/skyplanermod/releases/latest) into the `mods` folder: `%APPDATA%\.minecraft\mods` on Windows, `~/.minecraft/mods` on Linux.
+2. Put [Fabric API](https://modrinth.com/mod/fabric-api) for your Minecraft version and `skyblock-planner-loader-….jar` from the [latest release](https://github.com/verplent/skyplanermod/releases/latest) into the `mods` folder: `%APPDATA%\.minecraft\mods` on Windows, `~/.minecraft/mods` on Linux.
 
-You only do this once. Every time the game starts, the loader gets the newest version of the mod that GitHub Actions has built and tested, and loads it right away. With **Update to Actions builds instead of releases** in the planner's settings, it also takes builds of open pull requests, which can contain unfinished work. Without internet it uses the last version it has. If the game does not get to the menu with a new version, the next start uses the one that came with the loader.
+The loader is the same file for every Minecraft version. You only do this once. Every time the game starts, the loader gets the newest version of the mod that GitHub Actions has built and tested, and loads it right away. With **Update to Actions builds instead of releases** in the planner's settings, it also takes builds of open pull requests, which can contain unfinished work. Without internet it uses the last version it has. If the game does not get to the menu with a new version, the next start uses the one that came with the loader.
 
 `skyblock-planner-mod-<your Minecraft version>-….jar` is the mod without the loader, for those who want to stay on one version. Only put one of the two into the folder.
 
@@ -27,7 +27,9 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **The timer** opens from the side menu and stays over the game. Scroll over its hours, minutes or seconds to change them. When it ends, it rings and shows a pop-up. Drag it while the planner is open.
 - **Move the planner** by its top bar.
 
-The other pages of the desktop app, like the HotM tree, the museum and the calendar, are not in the mod. Updates of the mod arrive through the loader. Everything the mod keeps is in `config/skyblock-planner`.
+The other pages of the desktop app, like the HotM tree, the museum and the calendar, are not in the mod. Everything the mod keeps is in `config/skyblock-planner`.
+
+**Updates need no click.** Whenever the game starts, the loader gets the newest mod. To get something new, just restart the game. If a download takes too long, it is there at the start after that.
 
 ## Change the mod
 
@@ -48,11 +50,12 @@ You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` ma
 ./gradlew :26.3:runClient
 ./gradlew :26.3:runClientGameTest
 ./gradlew :26.3:runLoaderGameTest
+./gradlew :26.3:runLoaderGameTest -PbuiltIn
 ```
 
 One source tree serves every Minecraft version, through [Stonecutter](https://stonecutter.kikugie.dev). The code in `src` is written for the newest one, 26.3. Where 26.2 needs other code, it is in `//? if >=26.3 {` … `//?} else {` blocks, and the older version's code is a comment. Names that only moved are swapped in `stonecutter.gradle.kts`. `./gradlew "Set active project to 26.2"` turns the comments around, to work on the 26.2 code in the IDE; switch back to 26.3 before committing.
 
-Each loader only takes builds for its own version: it reads `build-<version>.properties` of the release. `build.properties` is the one for 26.3, for the loaders from before there was one for each version.
+There is one loader for every version. It looks at the version of the game and reads `build-<version>.properties` of the release. It also has the mod for every version built in, for the first start without internet; what is the same in all of them is only in there once. `build.properties` is the one for 26.3, for the loaders from before there was one for each version.
 
 The items and recipes come from the desktop planner. After it changed there, run this with [Node.js](https://nodejs.org) and commit the result:
 
@@ -62,7 +65,7 @@ node scripts/export-data.js ../skyblock-planner
 
 New items also need their icons. `scripts/make-assets.py` says how to make them. The icons are in the order of the items, so always run it after the data changed.
 
-`runLoaderGameTest` runs the same test with the finished jars: the loader is in the `mods` folder and downloads a newer build from a local folder. GitHub uses this one.
+`runLoaderGameTest` runs the same test with the finished jars: the loader is in the `mods` folder and downloads a newer build from a local folder. GitHub uses this one. With `-PbuiltIn`, there is no newer build, and the loader uses the one that it comes with.
 
 Every change is built and tested on Windows and Linux. The newest build, also of a pull request, goes into the `actions-build` pre-release. What reaches `main` is published as a new release, and the last part of the version number goes up by itself. Change the first two parts in `gradle.properties`.
 

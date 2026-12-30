@@ -1,5 +1,5 @@
-// The jars for the mods folder, one for each Minecraft version. Each loads the newest build of the mod for its version,
-// and has the one from the same run built in. The code is the same for every version.
+// The jar for the mods folder, the same one for every Minecraft version. It loads the newest build of the mod for the
+// version of the game, and has the builds from the same run built in.
 plugins {
 	id 'java'
 }
@@ -29,57 +29,79 @@ tasks.withType(JavaCompile).configureEach {
 	options.encoding = 'UTF-8'
 }
 
-// Each version's jar gets its own fabric.mod.json.
+def minecraftVersions = gradle.minecraftVersions
+def modJars = minecraftVersions.collectEntries { [it, project(":${it}").tasks.named('jar').flatMap { it.archiveFile }] }
+
+// What a loader reads to find the newest build for its Minecraft version. Published next to every build.
+def buildInfo = tasks.register('buildInfo') {
+	def version = project.version.toString()
+	def folder = layout.buildDirectory.dir('build-info')
+	inputs.files modJars.values()
+	inputs.property 'version', version
+	outputs.dir folder
+	doLast {
+		modJars.each { minecraft, jar ->
+			def file = jar.get().asFile
+			def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
+			def text = "version=${version}\nfile=${file.name}\nsha512=${sha512}\nminecraft=${minecraft}\n"
+			folder.get().file("build-${minecraft}.properties").asFile.text = text
+			// Loaders from before there was a build for each Minecraft version read build.properties. They are all for 26.3.
+			if (minecraft == '26.3') folder.get().file('build.properties').asFile.text = text
+		}
+	}
+}
+
+// The mod for every version, but what is the same in all of them only once: that is nearly everything. See Parts.java.
+def builtIn = tasks.register('builtIn') {
+	def folder = layout.buildDirectory.dir('built-in')
+	inputs.files modJars.values()
+	outputs.dir folder
+	doLast {
+		def files = modJars.collectEntries { minecraft, jar ->
+			def found = new TreeMap<String, byte[]>()
+			new java.util.zip.ZipFile(jar.get().asFile).withCloseable { zip ->
+				zip.entries().findAll { !it.directory }.each { found[it.name] = zip.getInputStream(it).bytes }
+			}
+			[minecraft, found]
+		}
+		def first = files.values().first()
+		def shared = first.findAll { name, data -> files.values().every { it[name] != null && Arrays.equals(it[name], data) } }
+		def write = { String name, Map<String, byte[]> content ->
+			new java.util.zip.ZipOutputStream(folder.get().file(name).asFile.newOutputStream()).withCloseable { zip ->
+				content.each { file, data ->
+					def entry = new java.util.zip.ZipEntry(file)
+					entry.timeLocal = java.time.LocalDateTime.of(1980, 2, 1, 0, 0)
+					zip.putNextEntry(entry)
+					zip.write(data)
+				}
+			}
+		}
+		write('shared.jar', shared)
+		files.each { minecraft, content -> write("${minecraft}.jar", content.findAll { !shared.containsKey(it.key) }) }
+	}
+}
+
 processResources {
-	exclude 'fabric.mod.json'
+	def values = [
+			version: project.version,
+			loader: loader_version,
+			minecraft: groovy.json.JsonOutput.toJson(minecraftVersions.collect { "~${it}".toString() })]
+	inputs.properties values
+	filesMatching('fabric.mod.json') {
+		expand values
+	}
 }
 
 jar {
-	enabled = false
+	archiveBaseName = 'skyblock-planner-loader'
+	into('skyblock-planner-loader') {
+		from builtIn
+	}
+	from(rootProject.file('LICENSE'))
 }
 
-gradle.minecraftVersions.each { String minecraft ->
-	def mod = project(":${minecraft}")
-
-	// What the loader reads to find a build. It is also published next to every build, as build-<version>.properties.
-	def buildInfo = tasks.register("buildInfo${minecraft}") {
-		def jar = mod.tasks.named('jar').flatMap { it.archiveFile }
-		def version = project.version.toString()
-		def info = layout.buildDirectory.file("build-info/build-${minecraft}.properties")
-		// Loaders from before there was one jar for each Minecraft version read build.properties. They are all for 26.3.
-		def old = minecraft == '26.3' ? layout.buildDirectory.file('build-info/build.properties') : null
-		inputs.file jar
-		inputs.property 'version', version
-		outputs.file info
-		if (old) outputs.file old
-		doLast {
-			def file = jar.get().asFile
-			def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
-			info.get().asFile.text = "version=${version}\nfile=${file.name}\nsha512=${sha512}\nminecraft=${minecraft}\n"
-			if (old) old.get().asFile.text = info.get().asFile.text
-		}
-	}
-
-	def loaderJar = tasks.register("jar${minecraft}", Jar) {
-		archiveBaseName = "skyblock-planner-loader-${minecraft}"
-		from sourceSets.main.output
-		def values = [version: project.version, minecraft: minecraft, loader: loader_version]
-		inputs.properties values
-		from('src/main/resources/fabric.mod.json') {
-			expand values
-		}
-		into('skyblock-planner-loader') {
-			from(buildInfo) {
-				include "build-${minecraft}.properties"
-				rename { 'build.properties' }
-			}
-			from(mod.tasks.named('jar')) {
-				rename { 'planner.jar' }
-			}
-		}
-		from(rootProject.file('LICENSE'))
-	}
-	tasks.named('assemble') { dependsOn loaderJar }
+assemble {
+	dependsOn buildInfo
 }
 
 test {

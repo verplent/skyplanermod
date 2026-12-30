@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * The builds of the mod in the config folder. GitHub Actions publishes each one together with a
@@ -48,47 +49,52 @@ final class Builds {
 
 	private final Path folder;
 	private final URI source;
-	private final String info;
+	private final String minecraft;
 	private final Duration patience;
 	private final Consumer<String> log;
 
 	/**
-	 * @param source   the folder with the newest builds
-	 * @param info     the file in it that names the newest build for this Minecraft version
-	 * @param patience how long the start of the game may wait for a download
+	 * @param source    the folder with the newest builds
+	 * @param minecraft the Minecraft version whose builds to use. Others can be in the same folder, for games that share it
+	 * @param patience  how long the start of the game may wait for a download
 	 */
-	Builds(Path folder, URI source, String info, Duration patience, Consumer<String> log) {
+	Builds(Path folder, URI source, String minecraft, Duration patience, Consumer<String> log) {
 		this.folder = folder;
 		this.source = source;
-		this.info = info;
+		this.minecraft = minecraft;
 		this.patience = patience;
 		this.log = log;
 	}
 
+	/** The version whose builds a game needs: 26.3 for 26.3, 26.3.1 and 26.3-rc.1. */
+	static String minecraft(String version) throws IOException {
+		var start = Pattern.compile("\\d{1,9}\\.\\d{1,9}").matcher(version);
+		if (!start.lookingAt()) throw new IOException("Unknown Minecraft version " + version);
+		return start.group();
+	}
+
 	/** The jars to try, best first. The last one is always the built-in one. */
-	List<Path> choose(Build builtIn, InputStream builtInJar) throws IOException {
+	List<Path> choose(Build builtIn, byte[] builtInJar) throws IOException {
 		Files.createDirectories(folder);
 		Path last = jar(builtIn);
-		byte[] data = builtInJar.readAllBytes();
 		// Windows does not replace a file that another running game uses, so the same file is not written again.
-		if (!isComplete(builtIn)) save(last, data);
+		if (!isComplete(builtIn)) save(last, builtInJar);
 
 		Build newest = newest(builtIn);
-		Path saved = folder.resolve("build.properties");
 		if (newest == null || !newest.newerThan(builtIn)) {
 			removeOthers(Set.of(last));
 			return List.of(last);
 		}
-		removeOthers(Set.of(last, saved, jar(newest)));
+		removeOthers(Set.of(last, jar(newest)));
 		return List.of(jar(newest), last);
 	}
 
 	/** The newest build that is completely here, or null. */
 	private Build newest(Build builtIn) {
-		Path saved = folder.resolve("build.properties");
+		Path saved = folder.resolve(info());
 		long end = System.nanoTime() + patience.toNanos();
 		try {
-			byte[] info = get(this.info, Math.min(end, System.nanoTime() + Duration.ofSeconds(8).toNanos()));
+			byte[] info = get(info(), Math.min(end, System.nanoTime() + Duration.ofSeconds(8).toNanos()));
 			Build build = Build.parse(info);
 			if (build.newerThan(builtIn) && !isComplete(build)) {
 				log.accept("Downloading version " + build.version);
@@ -122,8 +128,13 @@ final class Builds {
 		return true;
 	}
 
+	/** Names the newest build for this Minecraft version, online and here. */
+	private String info() {
+		return "build-" + minecraft + ".properties";
+	}
+
 	private Path jar(Build build) {
-		return folder.resolve(build.version + ".jar");
+		return folder.resolve(minecraft + "-" + build.version + ".jar");
 	}
 
 	private boolean isComplete(Build build) throws IOException {
@@ -156,8 +167,12 @@ final class Builds {
 
 	private void removeOthers(Set<Path> keep) throws IOException {
 		Set<Path> others = new LinkedHashSet<>();
-		try (var files = Files.newDirectoryStream(folder, "*.{jar,part}")) {
-			files.forEach(others::add);
+		// Loaders for a single Minecraft version left a build.properties, and jars without the Minecraft version.
+		try (var files = Files.newDirectoryStream(folder, "{*.jar,*.part,build.properties}")) {
+			for (Path file : files) {
+				String name = file.getFileName().toString();
+				if (name.startsWith(minecraft + "-") || !name.matches("[\\d.]+-.*")) others.add(file);
+			}
 		}
 		others.removeAll(keep);
 		for (Path file : others) {

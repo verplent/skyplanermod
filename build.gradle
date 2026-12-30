@@ -95,16 +95,18 @@ def newerBuild = tasks.register('newerBuild', Zip) {
 	}
 }
 
+// With -PbuiltIn, there is no newer build, and the loader has to use the one that it comes with.
 tasks.register('runLoaderGameTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	def builtIn = providers.gradleProperty('builtIn').present
 	dependsOn newerBuild
 	doNotTrackState('It always runs.')
-	mods.setFrom(project(':loader').tasks.named("jar${minecraft_version}"), testJar, configurations.productionRuntimeMods)
+	mods.setFrom(project(':loader').tasks.named('jar'), testJar, configurations.productionRuntimeMods)
 	runDir = layout.buildDirectory.dir('run/loaderGameTest')
 	useXVFB = false
 	jvmArgs.addAll(
 			'-Dfabric.client.gametest',
-			"-Dskyblock-planner.builds=${layout.buildDirectory.dir('loader-test/builds').get().asFile.toPath().toUri()}/".toString(),
-			'-Dskyblock-planner.expected=999.0.0',
+			"-Dskyblock-planner.builds=${layout.buildDirectory.dir(builtIn ? 'loader-test/none' : 'loader-test/builds').get().asFile.toPath().toUri()}/".toString(),
+			"-Dskyblock-planner.expected=${builtIn ? project.version : '999.0.0'}".toString(),
 			"-Dskyblock-planner.desktop=${runDir.dir('desktop').get().asFile}".toString())
 	if (System.getProperty('os.name').startsWith('Windows')) {
 		// While Minecraft compiles its shaders, Java 25 sometimes fails to extend the stack of a thread on Windows, and the

@@ -1,6 +1,5 @@
 package io.github.verplent.skyblockplanner.loader;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -12,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import net.fabricmc.loader.api.FabricLoader;
@@ -66,21 +64,14 @@ public final class PlannerLoader implements LanguageAdapter {
 		}
 		Path folder = FabricLoader.getInstance().getConfigDir().resolve(MOD);
 		String builds = SOURCE != null ? SOURCE : RELEASES + (wantsActionsBuilds(folder.resolve("settings.json")) ? "download/actions-build/" : "latest/download/");
-		byte[] info;
-		try (InputStream in = resource("build.properties")) {
-			info = in.readAllBytes();
-		}
-		// Each Minecraft version has its own builds.
-		var values = new Properties();
-		values.load(new ByteArrayInputStream(info));
-		String minecraft = values.getProperty("minecraft", "");
-		if (!minecraft.matches("\\d{1,9}(\\.\\d{1,9}){1,2}")) throw new IOException("No Minecraft version in the loader");
-		var loader = new Builds(folder.resolve("builds"), URI.create(builds), "build-" + minecraft + ".properties", Duration.ofSeconds(60),
+		String minecraft = Builds.minecraft(version("minecraft"));
+		var loader = new Builds(folder.resolve("builds"), URI.create(builds), minecraft, Duration.ofSeconds(60),
 				message -> Log.info(LOG, NAME + message));
-		List<Path> jars;
-		try (InputStream jar = resource("planner.jar")) {
-			jars = loader.choose(Builds.Build.parse(info), jar);
+		byte[] planner;
+		try (InputStream own = resource(minecraft + ".jar"); InputStream shared = resource("shared.jar")) {
+			planner = Parts.join(own, shared);
 		}
+		List<Path> jars = loader.choose(new Builds.Build(version(MOD + "-loader"), "", Builds.sha512(planner)), planner);
 		for (Path jar : jars) {
 			boolean builtIn = jar.equals(jars.getLast());
 			LoaderModMetadata mod;
@@ -104,6 +95,10 @@ public final class PlannerLoader implements LanguageAdapter {
 			Log.info(LOG, NAME + "Loaded version " + mod.getVersion());
 			return;
 		}
+	}
+
+	private static String version(String mod) {
+		return FabricLoader.getInstance().getModContainer(mod).orElseThrow().getMetadata().getVersion().getFriendlyString();
 	}
 
 	private static InputStream resource(String name) throws IOException {
