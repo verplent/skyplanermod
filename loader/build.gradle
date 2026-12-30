@@ -30,27 +30,6 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 def minecraftVersions = gradle.minecraftVersions
-def modJars = minecraftVersions.collectEntries { [it, project(":${it}").tasks.named('jar').flatMap { it.archiveFile }] }
-
-// What the loaders from before the one that asks GitHub read to find the newest build. Published until they are gone:
-// the mod from then on puts the new loader into the mods folder in place of an old one.
-def buildInfo = tasks.register('buildInfo') {
-	def version = project.version.toString()
-	def folder = layout.buildDirectory.dir('build-info')
-	inputs.files modJars.values()
-	inputs.property 'version', version
-	outputs.dir folder
-	doLast {
-		modJars.each { minecraft, jar ->
-			def file = jar.get().asFile
-			def sha512 = java.security.MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeBase64().toString()
-			def text = "version=${version}\nfile=${file.name}\nsha512=${sha512}\nminecraft=${minecraft}\n"
-			folder.get().file("build-${minecraft}.properties").asFile.text = text
-			// Loaders from before there was a build for each Minecraft version read build.properties. They are all for 26.3.
-			if (minecraft == '26.3') folder.get().file('build.properties').asFile.text = text
-		}
-	}
-}
 
 processResources {
 	def values = [
@@ -66,10 +45,6 @@ processResources {
 jar {
 	archiveBaseName = 'skyblock-planner-loader'
 	from(rootProject.file('LICENSE'))
-}
-
-assemble {
-	dependsOn buildInfo
 }
 
 test {

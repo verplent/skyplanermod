@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -64,10 +65,11 @@ final class Builds {
 		return start.group();
 	}
 
-	/** The mod for this Minecraft version in GitHub's JSON of a release. */
+	/** The newest mod for this Minecraft version in GitHub's JSON of a release. While one is uploaded, there are two. */
 	static Build find(Object release, String minecraft) throws IOException {
 		if (!(release instanceof Map<?, ?> found) || !(found.get("assets") instanceof List<?> assets)) throw new IOException("Not a release");
 		var name = Pattern.compile("skyblock-planner-mod-" + Pattern.quote(minecraft) + "-(" + VERSION.pattern() + ")\\.jar");
+		Build newest = null;
 		for (Object asset : assets) {
 			if (!(asset instanceof Map<?, ?> file) || !(file.get("name") instanceof String fileName)) continue;
 			Matcher matcher = name.matcher(fileName);
@@ -76,9 +78,15 @@ final class Builds {
 				throw new IOException("GitHub has no SHA-256 for " + fileName);
 			}
 			if (!(file.get("browser_download_url") instanceof String address)) throw new IOException("No address for " + fileName);
-			return new Build(matcher.group(1), digest.substring(7), URI.create(address));
+			var build = new Build(matcher.group(1), digest.substring(7), URI.create(address));
+			if (newest == null || Arrays.compare(numbers(build), numbers(newest)) > 0) newest = build;
 		}
-		throw new IOException("The release has no build for Minecraft " + minecraft);
+		if (newest == null) throw new IOException("The release has no build for Minecraft " + minecraft);
+		return newest;
+	}
+
+	private static int[] numbers(Build build) {
+		return Arrays.stream(build.version.split("\\.")).mapToInt(Integer::parseInt).toArray();
 	}
 
 	/** The jars to try, best first: the newest and the one before it. Empty before the first download. */

@@ -103,6 +103,16 @@ class BuildsTest {
 	}
 
 	@Test
+	void takesTheNewestOfTwo() throws IOException {
+		String sha256 = "sha256:" + Builds.sha256(NEW);
+		var release = Map.of("assets", List.of(
+				Map.of("name", "skyblock-planner-mod-26.2-0.3.10.jar", "digest", sha256, "browser_download_url", "https://example.com/10.jar"),
+				Map.of("name", "skyblock-planner-mod-26.2-0.3.9.jar", "digest", sha256, "browser_download_url", "https://example.com/9.jar"),
+				Map.of("name", "skyblock-planner-mod-26.3-0.3.11.jar", "digest", sha256, "browser_download_url", "https://example.com/11.jar")));
+		assertEquals("0.3.10", Builds.find(release, "26.2").version());
+	}
+
+	@Test
 	void refusesVersionsThatAreNoVersions() {
 		var release = Map.of("assets", List.of(Map.of("name", "skyblock-planner-mod-26.2-../1.jar", "digest", "sha256:" + Builds.sha256(NEW),
 				"browser_download_url", "https://example.com/a.jar")));

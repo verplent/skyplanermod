@@ -46,7 +46,6 @@ jobs:
           path: |
             versions/*/build/libs/*.jar
             loader/build/libs/*.jar
-            loader/build/build-info/*.properties
 
       - name: Use the planner in the game (Linux)
         if: runner.os == 'Linux'
@@ -106,10 +105,10 @@ jobs:
           mkdir out
           find dist -type f -exec mv -t out {} +
           ls -l out
-          echo "VERSION=$(sed -n 's/^version=//p' out/build.properties)" >> "$GITHUB_ENV"
+          echo "VERSION=$(ls out | sed -n 's/^skyblock-planner-loader-\(.*\)\.jar$/\1/p')" >> "$GITHUB_ENV"
 
-      # The loader reads build-<Minecraft version>.properties of the latest release and downloads the mod that it names.
-      # build.properties is the one for 26.3, for loaders from before there was one for each version.
+      # Like the loader of Stray, the loader asks GitHub for the latest release and takes the mod for its Minecraft
+      # version from it, with the SHA-256 that GitHub gives.
       - name: Publish release
         if: github.event_name == 'push'
         run: |
@@ -128,9 +127,8 @@ jobs:
           # A slow run must not replace the build of a newer one.
           current=$(gh release view $tag --json assets --jq '.assets[].name' | sed -n 's/^skyblock-planner-mod-.*\.\([0-9]*\)\.jar$/\1/p' | sort -n | tail -1)
           if [ "${current:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then echo "Build $current is newer"; exit 0; fi
-          # The build-….properties go last, so that they never name a file that is not there yet.
+          # While both are there, the loader takes the newer one.
           gh release upload $tag out/*.jar --clobber
-          gh release upload $tag out/*.properties --clobber
           gh release edit $tag --prerelease --notes "Version $VERSION, built from $SOURCE. Only for planners that have **Update to Actions builds instead of releases** turned on, and it can contain unfinished work. Everyone else should use the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
-          gh release view $tag --json assets --jq '.assets[].name' | { grep -v -e "-$VERSION\.jar$" -e '^build\(-[0-9.]*\)\?\.properties$' || true; } |
+          gh release view $tag --json assets --jq '.assets[].name' | { grep -v -e "-$VERSION\.jar$" || true; } |
             while read -r old; do gh release delete-asset $tag "$old" --yes; done

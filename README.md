@@ -9,7 +9,7 @@ The recipes and pins of the [SkyBlock Planner](https://github.com/verplent/skybl
 
 The loader is the same small file for every Minecraft version. You only do this once. Like the loader of Stray, it has no mod inside: every time the game starts, it asks GitHub for the latest release, downloads the mod for your Minecraft version from it and loads it right away. So the first start needs internet. With **Update to Actions builds instead of releases** in the planner's settings, it also takes builds of open pull requests, which can contain unfinished work. Without internet it uses the last version it has. If the game does not get to the menu with a new version, the next start uses the one before.
 
-Loaders from before 30 December 2026 are replaced by themselves: the mod downloads the new loader and puts it in place of the old one when the game closes.
+If you put the loader into the folder before 30 December 2026 and the planner stopped updating, download the loader again. Old loaders that got version 0.3.54 are replaced by themselves: that mod downloads the new loader and puts it in place of the old one when the game closes.
 
 `skyblock-planner-mod-<your Minecraft version>-….jar` is the mod without the loader, for those who want to stay on one version. Only put one of the two into the folder.
 
@@ -56,7 +56,7 @@ You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` ma
 
 One source tree serves every Minecraft version, through [Stonecutter](https://stonecutter.kikugie.dev). The code in `src` is written for the newest one, 26.3. Where 26.2 needs other code, it is in `//? if >=26.3 {` … `//?} else {` blocks, and the older version's code is a comment. Names that only moved are swapped in `stonecutter.gradle.kts`. `./gradlew "Set active project to 26.2"` turns the comments around, to work on the 26.2 code in the IDE; switch back to 26.3 before committing.
 
-There is one loader for every version. It looks at the version of the game, reads `https://api.github.com/repos/verplent/skyplanermod/releases/latest` (or `releases/tags/actions-build`), and takes `skyblock-planner-mod-<version>-….jar` from it, checked with the SHA-256 that GitHub gives for every file. The `build-….properties` in the releases are only for the loaders from before, until the mod has replaced them (`LoaderSwap`). Releases can drop them once nobody has an old loader anymore.
+There is one loader for every version. It looks at the version of the game, reads `https://api.github.com/repos/verplent/skyplanermod/releases/latest` (or `releases/tags/actions-build`), and takes `skyblock-planner-mod-<version>-….jar` from it, checked with the SHA-256 that GitHub gives for every file. The loaders from before read `build-….properties` of the release instead, which releases no longer have. They keep the last version they downloaded; from v0.3.54 on, that version replaces them with the new loader (`LoaderSwap`).
 
 The items and recipes come from the desktop planner. After it changed there, run this with [Node.js](https://nodejs.org) and commit the result:
 
