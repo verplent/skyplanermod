@@ -62,6 +62,9 @@
     return url && openOutside(url) ? null : open.call(this, url, ...rest);
   };
 
+  // Updates arrive by themselves when the game starts. Pages up to version 9.0.120 still have a button for them.
+  addEventListener('DOMContentLoaded', () => document.getElementById('updateButton')?.remove());
+
   // The mod has a screen of its own for everything that it shows over the game. That also has the switch for the pins.
   addEventListener('DOMContentLoaded', () => {
     const settings = document.getElementById('pinsOverlaySettings');

@@ -25,7 +25,9 @@ On the first start, the mod downloads the browser that shows the planner (Chromi
 - **The timer and the pop-ups for events** are shown over the game. Drag the timer by its dots while the planner is open.
 - **The Glass theme** lets you see the game through the planner. You can then also move it by its top bar and make it as large as the window.
 
-These are the pages of the desktop app, so everything in it is also here. Their updates arrive through the same update button. Updates of the mod itself arrive through the loader.
+These are the pages of the desktop app, so everything in it is also here.
+
+**Updates need no click.** Whenever the game starts, the loader gets the newest mod and the mod gets the newest pages of the planner. To get something new, just restart the game. If a download takes too long, it is there at the start after that. **Updates** in the planner's settings shows the version.
 
 Your progress is separate from the desktop app's. To take it along, use Export in the settings of the app and Import in those of the mod. The browser keeps it in `config/mcef-modern/cache`, everything else is in `config/skyblock-planner`.
 
@@ -42,7 +44,7 @@ Your progress is separate from the desktop app's. To take it along, use Export i
 | `src/gametest` | Starts the real game, uses the planner and takes screenshots |
 | `versions` | What differs for each Minecraft version: Minecraft, Fabric API and the browser, in `gradle.properties` |
 
-The planner's pages come from a release of the desktop planner. To ship newer ones, change `planner_version`, `planner_native` and `planner_sha512` in `gradle.properties` to what the `update.json` of that release says. When `planner_native` changes, the pages expect something new from the app around them, so look at what changed in `src-tauri` first.
+The planner's pages come from a release of the desktop planner. To ship newer ones, change `planner_version`, `planner_native` and `planner_sha512` in `gradle.properties` to what the `update.json` of that release says. When the `native` there is higher than `planner_native`, the pages expect something new from the app around them, so look at what changed in `src-tauri` first.
 
 You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` makes the jars for every Minecraft version; the others need the version first:
 
