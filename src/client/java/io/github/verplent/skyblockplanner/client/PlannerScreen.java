@@ -168,6 +168,11 @@ public final class PlannerScreen extends Screen {
 	/** The page of a skill, a boss or an area on the GUIDE page, like FARMING. */
 	private String guide;
 	private double sideScroll;
+
+	/** How far the side menu is scrolled, for tests. */
+	double sideScroll() {
+		return sideScroll;
+	}
 	private int sideMax;
 	private Rectangle sideList = new Rectangle();
 

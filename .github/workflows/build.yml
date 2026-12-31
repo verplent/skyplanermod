@@ -13,18 +13,25 @@ concurrency:
   group: build-${{ github.ref }}
 
 jobs:
+  # Each system tests each Minecraft version on its own machine, all at the same time: one game test takes most of a
+  # run, because GitHub's machines draw the game on the processor.
   build:
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
+        minecraft: ['26.2', '26.3']
         include:
           - os: ubuntu-latest
             name: Linux
           - os: windows-latest
             name: Windows
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }} ${{ matrix.minecraft }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75 # The game is tested once for each Minecraft version.
+    timeout-minutes: 45
+    # The one job that builds every jar, runs the unit tests and keeps the jars. They are the same on both systems.
+    env:
+      MAIN: ${{ matrix.name == 'Linux' && matrix.minecraft == '26.3' }}
     defaults:
       run:
         shell: bash
@@ -37,10 +44,10 @@ jobs:
           cache: gradle
 
       - name: Build and run the unit tests
+        if: env.MAIN == 'true'
         run: ./gradlew build --stacktrace
-      # The jars are the same on both systems, so only one copy is kept. The release takes it once both tested theirs.
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
+        if: env.MAIN == 'true'
         with:
           name: SkyBlock-Planner-Mod
           path: |
@@ -52,11 +59,9 @@ jobs:
         env:
           SDL_VIDEO_FORCE_EGL: 1 # The virtual screen has no GLX mode that the game accepts.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libharfbuzz0b fonts-dejavu-core
-          for minecraft in 26.2 26.3; do
-            xvfb-run -a -s "-screen 0 2560x1440x24" ./gradlew ":$minecraft:runLoaderGameTest"
-          done
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libharfbuzz0b fonts-dejavu-core ||
+            { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libharfbuzz0b fonts-dejavu-core; }
+          xvfb-run -a -s "-screen 0 2560x1440x24" ./gradlew ":${{ matrix.minecraft }}:runLoaderGameTest"
 
       # GitHub's Windows machines have no graphics card. Mesa draws the game on the processor instead.
       - name: Use the planner in the game (Windows)
@@ -73,15 +78,12 @@ jobs:
           7z x -y -omesa "$MESA" > /dev/null
           cp mesa/x64/{opengl32,libgallium_wgl}.dll "$(cygpath "$JAVA_HOME")/bin/"
           cd "$GITHUB_WORKSPACE"
-          # One after the other: both would download the game's sounds into the same folder, which Gradle refuses.
-          for minecraft in 26.2 26.3; do
-            ./gradlew ":$minecraft:runLoaderGameTest"
-          done
+          ./gradlew ":${{ matrix.minecraft }}:runLoaderGameTest"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: Screenshots-${{ matrix.name }}
+          name: Screenshots-${{ matrix.name }}-${{ matrix.minecraft }}
           path: versions/*/build/run/loaderGameTest/screenshots
           if-no-files-found: ignore
 

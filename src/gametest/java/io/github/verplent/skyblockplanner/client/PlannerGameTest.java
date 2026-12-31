@@ -51,6 +51,12 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		ClientTickEvents.START_CLIENT_TICK.register(client -> {
 			if (otherMod && client.gui.screen() == null && InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)) client.gui.setScreen(new OtherMenu());
 		});
+		// GitHub's machines draw the game on the processor. The planner covers the world, so as little of it as possible
+		// is loaded and drawn: the game kept falling seconds behind with the usual 12 chunks.
+		context.runOnClient(client -> {
+			client.options.renderDistance().set(2);
+			client.options.simulationDistance().set(5);
+		});
 		try (var world = context.worldBuilder().create()) {
 			world.getServer().runCommand("give @a diamond[custom_data={id:\"ENCHANTED_DIAMOND\"}] 64");
 			context.waitFor(client -> !client.player.getInventory().isEmpty());
@@ -65,7 +71,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			// The new diamonds unlock recipes, and the pop-ups about that would cover the planner.
 			context.runOnClient(client -> client.gui.toastManager().clear());
 			settle();
-			context.takeScreenshot("library");
+			shot("library");
 			getsLetters();
 
 			// Without the planner's font, the game falls back to its own and only writes that to the log.
@@ -75,31 +81,39 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 			int items = context.computeOnClient(client -> PlannerClient.library().find("", "", "").size());
 			check(items > 9000 && screen().results().size() == items, "The library shows " + screen().results().size() + " of " + items + " items");
-			mouseIsWhereItLooks();
-			everyPageOpens();
-			everyItemOpens();
-			filters();
-			search();
-			itemPage();
-			pinned();
-			hotmCalculator();
-			playerInspector();
-			guidePages();
-			trailPages();
-			dyeAndCalculator();
-			recipeMenu();
-			extraPages();
-			scrolling();
-			timerAndPopups();
-			sizes();
-			choosesTheKey();
-			sharesWithTheApp();
-			close();
+			timed("mouseIsWhereItLooks", this::mouseIsWhereItLooks);
+			timed("everyPageOpens", this::everyPageOpens);
+			timed("everyItemOpens", this::everyItemOpens);
+			timed("filters", this::filters);
+			timed("search", this::search);
+			timed("itemPage", this::itemPage);
+			timed("pinned", this::pinned);
+			timed("hotmCalculator", this::hotmCalculator);
+			timed("playerInspector", this::playerInspector);
+			timed("guidePages", this::guidePages);
+			timed("trailPages", this::trailPages);
+			timed("dyeAndCalculator", this::dyeAndCalculator);
+			timed("recipeMenu", this::recipeMenu);
+			timed("extraPages", this::extraPages);
+			timed("scrolling", this::scrolling);
+			timed("timerAndPopups", this::timerAndPopups);
+			timed("sizes", this::sizes);
+			timed("choosesTheKey", this::choosesTheKey);
+			timed("sharesWithTheApp", this::sharesWithTheApp);
+			timed("close", this::close);
 			settle();
-			context.takeScreenshot("playing");
-			overlays();
-			openings();
+			shot("playing");
+			timed("overlays", this::overlays);
+			timed("openings", this::openings);
 		}
+	}
+
+	/** Runs a part of the test and logs how long it took, to see what makes a run slow. */
+	private void timed(String name, Runnable part) {
+		long start = System.nanoTime();
+		part.run();
+		System.out.println("[Planner test] " + name + " took " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) / 1000.0 + " s; so far reveal "
+				+ TimeUnit.NANOSECONDS.toSeconds(revealNanos) + " s, screenshots " + TimeUnit.NANOSECONDS.toSeconds(shotNanos) + " s, settle " + TimeUnit.NANOSECONDS.toSeconds(settleNanos) + " s");
 	}
 
 	/** Only gradlew runLoaderGameTest has the loader and a newer build for it. */
@@ -130,14 +144,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			clickPlanner("nav:library");
 			check(screen().page() == PlannerScreen.Page.LIBRARY, "The click on the library missed at " + place);
 		}
-		context.takeScreenshot("library-1080");
+		shot("library-1080");
 	}
 
 	private void everyPageOpens() {
 		for (String page : List.of("pinned", "player", "hotm", "settings", "library")) {
 			clickPlanner("nav:" + page);
 			settle();
-			context.takeScreenshot("page-" + page);
+			shot("page-" + page);
 		}
 	}
 
@@ -163,7 +177,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> screen().extraPage.saved().tasks.size()) == 2, "The task did not come back");
 		for (int i = 0; i < 20 && context.computeOnClient(client -> Election.state() == null); i++) context.waitTicks(10);
 		settle();
-		context.takeScreenshot("overview");
+		shot("overview");
 		context.runOnClient(client -> screen().extraPage.saved().tasks.clear());
 		clickPlanner("nav:calendar");
 		check(context.computeOnClient(client -> screen().page() == PlannerScreen.Page.TRAIL && "calendar".equals(screen().trail())), "The calendar did not open");
@@ -185,14 +199,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("check:nucleus:blessing");
 		check(context.computeOnClient(client -> PlannerClient.library().navIcon("Nucleus Calculator")) >= 0, "The calculator has no icon");
 		settle();
-		context.takeScreenshot("nucleus");
+		shot("nucleus");
 
 		// Kat lists the pets, and a pet opens its stats.
 		clickPlanner("nav:kat");
 		String pet = context.computeOnClient(client -> PlannerClient.pages().pets().getFirst().name());
 		clickPlanner("pet:" + pet);
 		settle();
-		context.takeScreenshot("kat");
+		shot("kat");
 		clickPlanner("text:kat");
 		context.getInput().typeChars("scatha");
 		press(InputConstants.KEY_RETURN);
@@ -211,7 +225,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check("MINING".equals(context.computeOnClient(client -> screen().extraPage.saved().museumCategory)), "The category was not chosen");
 		clickPlanner("museum:category:");
 		settle();
-		context.takeScreenshot("museum");
+		shot("museum");
 		clickPlanner("donated:" + first);
 
 		// An item's value can be tracked from its page, and the tracker shows it with Hypixel's prices.
@@ -226,7 +240,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		// Prices come from Hypixel, if it can be reached from here. The test does not need them.
 		for (int i = 0; i < 30 && !context.computeOnClient(client -> screen().app.values().bazaarLoaded()); i++) context.waitTicks(20);
 		settle();
-		context.takeScreenshot("values");
+		shot("values");
 		clickPlanner("text:alert:MITHRIL_ORE");
 		context.getInput().typeChars("2k");
 		press(InputConstants.KEY_RETURN);
@@ -264,7 +278,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check(context.computeOnClient(client -> dyes().yaw()) > before + 20, "Dragging did not turn the model");
 		settle();
-		context.takeScreenshot("dye");
+		shot("dye");
 		reveal("~dye-front");
 		clickPlanner("dye-front");
 		check(context.computeOnClient(client -> dyes().yaw()) == 0, "Front did not turn the model back");
@@ -279,7 +293,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check(Double.valueOf(96_000).equals(context.computeOnClient(client -> screen().calculation())), "The search did not calculate");
 		settle();
-		context.takeScreenshot("calculator");
+		shot("calculator");
 		press(InputConstants.KEY_RETURN);
 		check("96000".equals(context.computeOnClient(client -> screen().query())), "Enter did not put the result in the search");
 		check("96000".equals(context.computeOnClient(client -> client.keyboardHandler.getClipboard())), "Enter did not copy the result");
@@ -294,11 +308,11 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(screen().page() == PlannerScreen.Page.ITEM, "The pet's recipe did not open");
 		check(screen().controlNames().contains("~slot:0"), "The pet's recipe has no parts: " + screen().controlNames());
 		settle();
-		context.takeScreenshot("recipe-pet");
+		shot("recipe-pet");
 		clickPlanner("nav:recipes:Planning");
 		clickPlanner("nav:recipe:Ironman Mining Setup");
 		settle();
-		context.takeScreenshot("recipe-project");
+		shot("recipe-project");
 		clickPlanner("nav:recipes:Planning");
 		clickPlanner("nav:recipes:Mining Pets");
 		clickPlanner("nav:recipes");
@@ -319,7 +333,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		// A trail counts what is filled in, for the gear picked.
 		clickPlanner("nav:trail:speed");
 		settle();
-		context.takeScreenshot("trail-speed");
+		shot("trail-speed");
 		reveal("~fold:trail:speed:Heart of the Mountain");
 		clickPlanner("fold:trail:speed:Heart of the Mountain");
 		reveal("~number:trail:Mining Speed");
@@ -328,7 +342,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		press(InputConstants.KEY_RETURN);
 		check(context.computeOnClient(client -> screen().trailPage.saved().have.get("Mining Speed")) == 30, "The perk level was not kept");
 		settle();
-		context.takeScreenshot("trail-speed-hotm");
+		shot("trail-speed-hotm");
 		reveal("~select:gear:speed:1");
 		clickPlanner("select:gear:speed:1");
 		revealChoice("~choice:Diamond Pickaxe");
@@ -340,25 +354,25 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("trailcheck:Diamond Pickaxe");
 		check(context.computeOnClient(client -> screen().trailPage.saved().have.get("Diamond Pickaxe")) == 1, "The tool was not ticked");
 		settle();
-		context.takeScreenshot("trail-speed-tool");
+		shot("trail-speed-tool");
 		// Further down, the progress stays at the top.
 		context.getInput().setCursorPos(middleOf("~trailcheck:Diamond Pickaxe")[0] + 400, middleOf("~trailcheck:Diamond Pickaxe")[1]);
 		for (int i = 0; i < 6; i++) context.getInput().scroll(-1);
 		settle();
-		context.takeScreenshot("trail-speed-pinned");
+		shot("trail-speed-pinned");
 		reveal("~link:Diamond Pickaxe");
 		clickPlanner("link:Diamond Pickaxe");
 		check(screen().page() != PlannerScreen.Page.TRAIL || !"speed".equals(context.computeOnClient(client -> screen().trail())), "The link did not open");
 		settle();
-		context.takeScreenshot("trail-link");
+		shot("trail-link");
 		clickPlanner("back");
 
 		clickPlanner("nav:trail:fortune");
 		settle();
-		context.takeScreenshot("trail-fortune");
+		shot("trail-fortune");
 		clickPlanner("nav:trail:essence");
 		settle();
-		context.takeScreenshot("trail-essence");
+		shot("trail-essence");
 
 		// The accessories count Magical Power, the attributes their shards.
 		clickPlanner("nav:trail:accessories");
@@ -367,26 +381,26 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> PlannerClient.trails().magicalPower(key -> screen().trailPage.saved().have.getOrDefault(key, 0.0))) > 0,
 				"The accessory did not count");
 		settle();
-		context.takeScreenshot("trail-accessories");
+		shot("trail-accessories");
 		clickPlanner("nav:trail:hunting");
 		settle();
-		context.takeScreenshot("trail-hunting");
+		shot("trail-hunting");
 		clickPlanner("nav:trail:calendar");
 		settle();
-		context.takeScreenshot("trail-calendar");
+		shot("trail-calendar");
 
 		// The mobs can be searched.
 		clickPlanner("nav:trail:mobs");
 		clickPlanner("mob:Miner Zombie");
 		check("Miner Zombie".equals(context.computeOnClient(client -> screen().trailPage.saved().mob)), "The mob was not chosen");
 		settle();
-		context.takeScreenshot("trail-mob");
+		shot("trail-mob");
 		clickPlanner("text:mobs");
 		context.getInput().typeChars("glacite");
 		press(InputConstants.KEY_RETURN);
 		check("glacite".equals(context.computeOnClient(client -> screen().trailPage.saved().query)), "The search was not kept");
 		settle();
-		context.takeScreenshot("trail-mob-search");
+		shot("trail-mob-search");
 		clickPlanner("text:mobs");
 		for (int i = 0; i < 7; i++) press(InputConstants.KEY_BACKSPACE);
 		press(InputConstants.KEY_RETURN);
@@ -422,7 +436,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		// The level planner keeps what is typed and counts the XP that is left.
 		clickPlanner("nav:guide:FARMING");
 		settle();
-		context.takeScreenshot("guide-farming");
+		shot("guide-farming");
 		clickPlanner("number:lv:FARMING");
 		context.getInput().typeChars("12");
 		clickPlanner("number:rate:FARMING");
@@ -433,7 +447,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		reveal("~fold:levels:FARMING");
 		clickPlanner("fold:levels:FARMING");
 		settle();
-		context.takeScreenshot("guide-farming-levels");
+		shot("guide-farming-levels");
 		reveal("~fold:col:WHEAT");
 		clickPlanner("fold:col:WHEAT");
 		reveal("~number:collectionWHEAT");
@@ -442,14 +456,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		press(InputConstants.KEY_RETURN);
 		check(context.computeOnClient(client -> screen().guidePage.saved().counts.get("collectionWHEAT")) == 120, "The collection was not kept");
 		settle();
-		context.takeScreenshot("guide-collection");
+		shot("guide-collection");
 
 		// The Catacombs choose the class and count the floors.
 		clickPlanner("nav:guide:CATACOMBS");
 		reveal("~select:track:CATACOMBS");
 		clickPlanner("select:track:CATACOMBS");
 		settle();
-		context.takeScreenshot("guide-catacombs-tracks");
+		shot("guide-catacombs-tracks");
 		clickPlanner("choice:Mage");
 		check("Mage".equals(context.computeOnClient(client -> screen().guidePage.saved().choices.get("CATACOMBS"))), "The class was not chosen");
 		reveal("~fold:floors:Normal");
@@ -458,12 +472,12 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("check:floorF7");
 		check(context.computeOnClient(client -> screen().guidePage.saved().checks.get("floorF7")), "The floor was not ticked");
 		settle();
-		context.takeScreenshot("guide-catacombs");
+		shot("guide-catacombs");
 
 		// The Slayer planner counts bosses of the chosen tier.
 		clickPlanner("nav:guide:SLAYER");
 		settle();
-		context.takeScreenshot("guide-slayer");
+		shot("guide-slayer");
 
 		// The Rift has a checklist instead.
 		clickPlanner("nav:guide:RIFT");
@@ -475,7 +489,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("check:rift" + task);
 		check(context.computeOnClient(client -> screen().guidePage.saved().checks.get("rift" + task)), "The Rift task was not ticked");
 		settle();
-		context.takeScreenshot("guide-rift");
+		shot("guide-rift");
 
 		// Hunting has the attribute shards, Mining the recipes and shortcuts, Data & credits every table.
 		clickPlanner("nav:guide:HUNTING");
@@ -484,10 +498,10 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("choice:3");
 		check("3".equals(context.computeOnClient(client -> screen().guidePage.saved().choices.get("shard"))), "The shard was not chosen");
 		settle();
-		context.takeScreenshot("guide-hunting");
+		shot("guide-hunting");
 		clickPlanner("nav:guide:MINING");
 		settle();
-		context.takeScreenshot("guide-mining");
+		shot("guide-mining");
 		reveal("~quick:hotm");
 		clickPlanner("quick:hotm");
 		check(screen().page() == PlannerScreen.Page.HOTM, "The HOTM shortcut did not open the calculator");
@@ -495,7 +509,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		reveal("~fold:credits:Garden");
 		clickPlanner("fold:credits:Garden");
 		settle();
-		context.takeScreenshot("guide-credits");
+		shot("guide-credits");
 		clickPlanner("nav:library");
 	}
 
@@ -509,7 +523,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(screen().page() == PlannerScreen.Page.HOTM, "The HOTM Calculator did not open");
 		check(tree().isEmpty(), "The first loadout is not empty: " + tree());
 		settle();
-		context.takeScreenshot("hotm");
+		shot("hotm");
 
 		// A click on a perk unlocks the way to it.
 		reveal("~perk:Efficient Miner");
@@ -533,7 +547,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		int[] mole = middleOf("perk:Mole");
 		context.getInput().setCursorPos(mole[0], mole[1]);
 		settle();
-		context.takeScreenshot("hotm-tooltip");
+		shot("hotm-tooltip");
 
 		// A perk that connects others stays.
 		String between = tree.keySet().stream().filter(name -> !name.equals("Mining Speed") && !name.equals("Efficient Miner")).findFirst().orElseThrow();
@@ -552,7 +566,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		reveal("~preset-choose");
 		clickPlanner("preset-choose");
 		settle();
-		context.takeScreenshot("hotm-presets");
+		shot("hotm-presets");
 		clickPlanner("preset:mithril-powder");
 		reveal("~preset-apply");
 		clickPlanner("preset-apply");
@@ -562,7 +576,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				.filter(preset -> preset.id().equals("mithril-powder")).findFirst().orElseThrow().levels());
 		check(tree().equals(wanted), "The build was not applied: " + tree());
 		settle();
-		context.takeScreenshot("hotm-applied");
+		shot("hotm-applied");
 
 		// Each loadout has its own tree, and they are saved.
 		reveal("~loadout:2");
@@ -606,8 +620,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				{"success":true,"profiles":[
 				 {"profile_id":"p1","cute_name":"Apple","selected":true,"banking":{"balance":1234567},"members":{"%1$s":%2$s}},
 				 {"profile_id":"p2","cute_name":"Banana","selected":false,"game_mode":"ironman","members":{"%1$s":%2$s}}]}""".formatted(PLAYER, member.formatted(null, null, INVENTORY, ARMOR,
-				// A Golden Plate, 6 hours in the forge, done 40 seconds after this answer. Hypixel's answers are kept for 2 minutes.
-				System.currentTimeMillis() - 21_600_000L + 40_000, System.currentTimeMillis()));
+				// A Golden Plate, 6 hours in the forge, done 5 seconds after this answer.
+				System.currentTimeMillis() - 21_600_000L + 5_000, System.currentTimeMillis()));
 	}
 
 	// An Aspect of the End with 10 potato books in the hotbar and 64 Enchanted Diamonds, as Hypixel packs them.
@@ -667,7 +681,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		List<MyPlayer.Slot> slots = context.computeOnClient(client -> app().me().forgeSlots());
 		check(slots.size() == 2 && slots.getFirst().end() < slots.get(1).end() && slots.getFirst().name().equals("Golden Plate"), "Wrong forge: " + slots);
 		settle();
-		context.takeScreenshot("your-player");
+		shot("your-player");
 		// The other profile.
 		clickPlanner("select:me-profile");
 		clickPlanner("choice:p2");
@@ -677,11 +691,15 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("choice:");
 
 		// The Forge's notification, and the Forge on the overview.
-		waitFor("the forge notification", 75, client -> app().notifications().history().contains("Golden Plate"));
+		long done = slots.getFirst().end();
+		waitFor("the plate to be done", 20, client -> System.currentTimeMillis() > done);
+		// Now, instead of at the next check, which is up to 10 seconds away.
+		context.runOnClient(client -> app().notifications().change(() -> {}));
+		waitFor("the forge notification", 10, client -> app().notifications().history().contains("Golden Plate"));
 		clickPlanner("nav:home");
 		reveal("~forge:1");
 		settle();
-		context.takeScreenshot("overview-forge");
+		shot("overview-forge");
 
 		// The notifications page.
 		clickPlanner("nav:settings");
@@ -696,7 +714,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("notify-test");
 		check(context.computeOnClient(client -> app().notifications().history().contains("Test notification")), "No test notification");
 		settle();
-		context.takeScreenshot("notifications");
+		shot("notifications");
 		check(context.computeOnClient(client -> Notifications.until(90 * 60_000L)).equals("In 1 h 30 min"), "Wrong wait text");
 
 		clickPlanner("nav:settings");
@@ -727,11 +745,11 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			check(slots.size() == 36 && slots.get(27) != null && "ASPECT_OF_THE_END".equals(slots.get(27).id()), "The hotbar should come last: " + slots);
 			check(report.worn().getFirst().slots().getFirst() != null, "The helmet should come first");
 			settle();
-			context.takeScreenshot("player");
+			shot("player");
 			reveal("~worth:inventory");
 			clickPlanner("worth:inventory");
 			settle();
-			context.takeScreenshot("player-networth");
+			shot("player-networth");
 			// The items and the pets.
 			reveal("~tab:items");
 			clickPlanner("tab:items");
@@ -740,13 +758,13 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			int[] sword = middleOf("slot:Inventory:27");
 			context.getInput().setCursorPos(sword[0], sword[1]);
 			settle();
-			context.takeScreenshot("player-items");
+			shot("player-items");
 			clickPlanner("storage:enderChest");
 			settle();
 			reveal("~tab:pets");
 			clickPlanner("tab:pets");
 			settle();
-			context.takeScreenshot("player-pets");
+			shot("player-pets");
 			clickPlanner("pet:0");
 			check(screen().page() == PlannerScreen.Page.DETAIL, "The pet did not open its page: " + screen().page());
 			clickPlanner("nav:player");
@@ -770,7 +788,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				context.waitTicks(1);
 			}
 			settle();
-			context.takeScreenshot("player-lower");
+			shot("player-lower");
 			reveal("~hotm-load:2");
 			clickPlanner("hotm-load:2");
 			check(screen().page() == PlannerScreen.Page.HOTM, "Load did not open the calculator");
@@ -779,7 +797,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			String message = context.computeOnClient(client -> screen().hotm.message());
 			check(message.startsWith("Loaded TestMiner’s “Gem build” into loadout 2."), "Wrong message: " + message);
 			settle();
-			context.takeScreenshot("hotm-loaded");
+			shot("hotm-loaded");
 
 			// A name that nobody has.
 			clickPlanner("nav:player");
@@ -793,7 +811,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			waitFor("the answer", 20, client -> !screen().players.loading());
 			check("not-found".equals(screen().players.error()), "Wrong error: " + screen().players.error());
 			settle();
-			context.takeScreenshot("player-error");
+			shot("player-error");
 
 			yourPlayer();
 
@@ -812,13 +830,13 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				check(screen().players.error() == null, "The real player could not be loaded: " + screen().players.error());
 				settle();
 				settle();
-				context.takeScreenshot("player-real");
+				shot("player-real");
 				for (int i = 0; i < 12; i++) {
 					context.getInput().scroll(-1);
 					context.waitTicks(1);
 				}
 				settle();
-				context.takeScreenshot("player-real-lower");
+				shot("player-real-lower");
 				// The sync of the real player, logged to compare with the game.
 				context.runOnClient(client -> app().me().sync(name, false));
 				waitFor("the real sync", 60, client -> !app().me().busy());
@@ -858,14 +876,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	private void filters() {
 		clickPlanner("filter:rarity");
 		settle();
-		context.takeScreenshot("filter-open");
+		shot("filter-open");
 		clickPlanner("choice:LEGENDARY");
 		check(screen().results().size() > 0 && context.computeOnClient(client -> screen().controlNames().stream().noneMatch(name -> name.startsWith("choice:"))),
 				"The choice did not close the list");
 		int legendary = screen().results().size();
 		check(legendary < 9446, "The rarity filter does not filter: " + legendary);
 		settle();
-		context.takeScreenshot("filtered");
+		shot("filtered");
 		clickPlanner("filter:rarity");
 		clickPlanner("choice:");
 		check(screen().results().size() > legendary, "All did not bring back everything");
@@ -878,7 +896,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(screen().query().equals("diamond"), "Typing does not work: " + screen().query());
 		check(!screen().results().isEmpty() && screen().results().getFirst().toLowerCase().startsWith("diamond"), "Bad results: " + first(screen().results()));
 		settle();
-		context.takeScreenshot("search");
+		shot("search");
 
 		// Ctrl and A selects the text, so the next letters replace it. Enter opens the first result.
 		context.getInput().holdControl();
@@ -890,17 +908,17 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		press(InputConstants.KEY_RETURN);
 		check(screen().page() == PlannerScreen.Page.DETAIL && "HYPERION".equals(screen().entry()), "Enter does not open the result: " + screen().entry());
 		settle();
-		context.takeScreenshot("details");
+		shot("details");
 		// The details open their folds, and lead to the planner's page of the recipe.
 		reveal("~fold:Stats");
 		clickPlanner("fold:Stats");
 		settle();
-		context.takeScreenshot("details-fold");
+		shot("details-fold");
 		reveal("~planner");
 		clickPlanner("planner");
 		check(screen().page() == PlannerScreen.Page.ITEM && "Hyperion".equals(screen().item()), "Planner details does not open the recipe: " + screen().item());
 		settle();
-		context.takeScreenshot("item");
+		shot("item");
 	}
 
 	private void itemPage() {
@@ -921,7 +939,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("slot:" + slot);
 		check(ingredient.equals(screen().item()), "The ingredient did not open: " + screen().item() + " instead of " + ingredient);
 		settle();
-		context.takeScreenshot("ingredient");
+		shot("ingredient");
 		clickPlanner("back");
 		check("Hyperion".equals(screen().item()), "Back did not go to the item: " + screen().item());
 
@@ -940,12 +958,12 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		settle();
 		clickPlanner("pin");
 		check(app().pins().contains("Titanium Drill DR-X555"), "The drill was not pinned: " + app().pins());
-		context.takeScreenshot("recipe");
+		shot("recipe");
 
 		// Forge recipes have their own look.
 		context.runOnClient(client -> screen().openItem("Gemstone Drill LT-522"));
 		settle();
-		context.takeScreenshot("forge");
+		shot("forge");
 		// The mouse button for Back.
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_4);
 		context.waitTicks(2);
@@ -955,7 +973,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	private void pinned() {
 		clickPlanner("nav:pinned");
 		settle();
-		context.takeScreenshot("pinned");
+		shot("pinned");
 		reveal("~unpin:Hyperion");
 		clickPlanner("unpin:Hyperion");
 		check(!app().pins().contains("Hyperion"), "Unpin did not work: " + app().pins());
@@ -976,7 +994,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		}
 		check(screen().scrolled() > 0, "The mouse wheel does not scroll");
 		settle();
-		context.takeScreenshot("scrolled");
+		shot("scrolled");
 		press(InputConstants.KEY_HOME);
 		check(screen().scrolled() == 0, "Home does not go to the top");
 	}
@@ -990,7 +1008,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(timer.running(), "The timer did not start");
 		settle();
 		check(timer.remaining() < 300, "The timer does not count: " + timer.remaining());
-		context.takeScreenshot("timer");
+		shot("timer");
 		clickTimer("reset");
 		check(!timer.running() && timer.remaining() == 300, "Reset did not work");
 		// Scrolling over the minutes changes them.
@@ -1008,7 +1026,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		waitFor("the end of the timer", 10, client -> timer.ringing());
 		check(!app().notes().isEmpty(), "There is no pop-up for the end of the timer");
 		settle();
-		context.takeScreenshot("timer-done");
+		shot("timer-done");
 		clickTimer("toggle");
 		check(!timer.ringing(), "Stop did not stop the ringing");
 		context.runOnClient(client -> timer.change(2, 299)); // Back to five minutes.
@@ -1020,17 +1038,17 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	private void sizes() {
 		context.getInput().resizeWindow(854, 480);
 		settle();
-		context.takeScreenshot("small-window");
+		shot("small-window");
 		context.getInput().resizeWindow(2540, 1370);
 		settle();
-		context.takeScreenshot("large-window");
+		shot("large-window");
 		context.getInput().resizeWindow(1920, 1080);
 		float before = app().size();
 		context.getInput().holdControl();
 		press(InputConstants.KEY_MINUS);
 		context.getInput().releaseControl();
 		settle();
-		context.takeScreenshot("zoomed-out");
+		shot("zoomed-out");
 		check(app().size() < before, "The planner did not get smaller");
 		context.runOnClient(client -> app().zoom(0));
 	}
@@ -1043,7 +1061,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(Theme.look().theme.equals("burgundy"), "Burgundy was not chosen");
 		check(Theme.map(PlannerScreen.ACCENT) == 0xFF580823, "Burgundy did not change the accent");
 		settle();
-		context.takeScreenshot("theme-burgundy");
+		shot("theme-burgundy");
 		clickPlanner("theme:glass");
 		check(Theme.look().theme.equals("glass"), "Glass was not chosen");
 		int clear = Theme.look().opacity;
@@ -1052,7 +1070,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("glass-hue:300");
 		check(Theme.look().hue == 300, "The glass color was not chosen");
 		settle();
-		context.takeScreenshot("theme-glass");
+		shot("theme-glass");
 		check(app().settings().get("theme", Theme.Look.class).hue == 300, "The theme was not saved");
 		clickPlanner("theme:ember");
 		check(Theme.map(PlannerScreen.ACCENT) == PlannerScreen.ACCENT, "Ember did not come back");
@@ -1063,7 +1081,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("key-change");
 		check(OpenKey.isChoosing(), "The planner does not wait for a key");
 		settle();
-		context.takeScreenshot("choose-key");
+		shot("choose-key");
 		press(InputConstants.KEY_ESCAPE);
 		check(openKey().equals("Right Shift"), "Escape did not keep the key: " + openKey());
 		check(context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen), "Escape closed the planner while choosing");
@@ -1071,7 +1089,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		press(InputConstants.KEY_K);
 		check(openKey().equals("K"), "The key was not changed: " + openKey());
 		settle();
-		context.takeScreenshot("chosen-key");
+		shot("chosen-key");
 		close();
 		check(!opensWith(InputConstants.KEY_RSHIFT), "The old key still opens the planner");
 		check(opensWith(InputConstants.KEY_K), "The new key does not open the planner");
@@ -1133,7 +1151,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("edit-overlays");
 		context.waitForScreen(OverlayScreen.class);
 		settle();
-		context.takeScreenshot("overlays");
+		shot("overlays");
 
 		for (Overlays.Kind kind : Overlays.Kind.values()) check(overlays.shown(kind), kind + " is not shown at first");
 		Rectangle before = place(Overlays.Kind.PINS);
@@ -1151,15 +1169,15 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			check(overlays.color(kind) == Overlays.COLORS[3], "The color of " + kind + " did not change");
 		}
 		settle();
-		context.takeScreenshot("overlays-changed");
+		shot("overlays-changed");
 		clickControl("TIMER on");
 		check(!overlays.shown(Overlays.Kind.TIMER) && overlays.shown(Overlays.Kind.PINS), "The timer was not turned off alone");
-		context.takeScreenshot("overlays-timer-off");
+		shot("overlays-timer-off");
 		press(InputConstants.KEY_ESCAPE);
 		context.waitForScreen(PlannerScreen.class);
 		close();
 		settle();
-		context.takeScreenshot("playing-changed-overlays");
+		shot("playing-changed-overlays");
 
 		context.runOnClient(client -> client.player.connection.sendCommand("sp overlays"));
 		context.waitForScreen(OverlayScreen.class);
@@ -1170,7 +1188,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickControl("done");
 		context.waitFor(client -> client.gui.screen() == null);
 		settle();
-		context.takeScreenshot("playing-without-overlays");
+		shot("playing-without-overlays");
 
 		context.runOnClient(client -> client.player.connection.sendCommand("sp overlays"));
 		context.waitForScreen(OverlayScreen.class);
@@ -1181,7 +1199,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(!overlays.ownBackground(Overlays.Kind.TIMER), "The timer's background was not reset");
 		context.getInput().resizeWindow(854, 480);
 		settle();
-		context.takeScreenshot("overlays-small-window");
+		shot("overlays-small-window");
 		context.getInput().resizeWindow(1920, 1080);
 		close();
 	}
@@ -1190,7 +1208,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.runOnClient(client -> client.player.connection.sendCommand("sp hyperion"));
 		context.waitForScreen(PlannerScreen.class);
 		settle();
-		context.takeScreenshot("command");
+		shot("command");
 		check(screen().query().equals("hyperion"), "/sp did not search: " + screen().query());
 		check(!screen().results().isEmpty() && screen().results().getFirst().equals("Hyperion"), "/sp found " + first(screen().results()));
 		close();
@@ -1253,12 +1271,32 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	/** Scrolls down with the mouse wheel until the control is on the screen. */
 	private void reveal(String control) {
+		long start = System.nanoTime();
+		try {
+			revealOnce(control);
+		} finally {
+			revealNanos += System.nanoTime() - start;
+		}
+	}
+
+	private long revealNanos;
+	private long shotNanos;
+	private long settleNanos;
+
+	private void shot(String name) {
+		long start = System.nanoTime();
+		context.takeScreenshot(name);
+		shotNanos += System.nanoTime() - start;
+	}
+
+	private void revealOnce(String control) {
 		press(InputConstants.KEY_HOME);
 		int[] at = middleOf("nav:library");
 		context.getInput().setCursorPos(at[0] + 600, at[1] + 300);
 		context.waitTicks(2);
-		for (int i = 0; i < 200 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
-			context.getInput().scroll(-1);
+		// Six notches at a time: 384 pixels, less than the page shows, so no control is skipped.
+		for (int i = 0; i < 60 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
+			context.getInput().scroll(-6);
 			context.waitTicks(1);
 		}
 		check(screen().controlNames().contains(control), "There is no " + control + " on the page: " + screen().controlNames());
@@ -1272,13 +1310,16 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		int[] back = context.computeOnClient(client -> screen().middle("back"));
 		context.getInput().setCursorPos(back[0] - 120, back[1] + 300);
 		context.waitTicks(2);
-		for (int i = 0; i < 60 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
-			context.getInput().scroll(1);
-			context.waitTicks(1);
-		}
-		for (int i = 0; i < 60 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
-			context.getInput().scroll(-1);
-			context.waitTicks(1);
+		// Down first, where most entries are, and each way only until the menu stops moving.
+		for (int direction : new int[] {-3, 3}) {
+			double before = -1;
+			for (int i = 0; i < 60 && !context.computeOnClient(client -> screen().controlNames().contains(control)); i++) {
+				double now = context.computeOnClient(client -> screen().sideScroll());
+				if (now == before) break;
+				before = now;
+				context.getInput().scroll(direction);
+				context.waitTicks(1);
+			}
 		}
 	}
 
@@ -1366,7 +1407,9 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	}
 
 	private void settle() {
-		long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(600);
+		long start = System.nanoTime();
+		long end = start + TimeUnit.MILLISECONDS.toNanos(600);
 		waitFor("time to pass", 60, client -> System.nanoTime() > end);
+		settleNanos += System.nanoTime() - start;
 	}
 }
