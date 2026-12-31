@@ -634,9 +634,15 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	/** The desktop's "Your player": the sync, what it counts, the Forge, and its notification. */
 	private void yourPlayer() {
+		// No player of the game's own name, which may have been synced on start.
+		context.runOnClient(client -> app().me().remove());
 		clickPlanner("nav:settings");
 		check(!context.computeOnClient(client -> app().me().saved()), "A player is saved before the test saved one");
 		clickPlanner("text:me-name");
+		// Outside the development environment the box starts with the name the game is played with.
+		context.getInput().holdControl();
+		press(InputConstants.KEY_A);
+		context.getInput().releaseControl();
 		context.getInput().typeChars("TestMiner");
 		clickPlanner("me-save");
 		waitFor("the sync", 20, client -> !app().me().busy());
