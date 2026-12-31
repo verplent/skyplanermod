@@ -15,6 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The desktop planner's Nucleus Calculator, Kat's pet care and the Museum: their data, and the sums of the
@@ -64,6 +66,8 @@ public final class Pages {
 	public static final List<String> RARITIES = List.of("Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic");
 	/** The Taming level Kat asks for before she upgrades a pet to this rarity. */
 	public static final Map<String, Integer> TAMING = Map.of("Uncommon", 1, "Rare", 5, "Epic", 10, "Legendary", 20, "Mythic", 25);
+	private static final Pattern RARITY_ID = Pattern.compile(";\\d$");
+	private static final Pattern PET_NAME = Pattern.compile("(.+) Pet( — \\w+)?");
 	public static final int PER_MILESTONE = 100;
 	public static final int MILESTONES = 40;
 	/** What a milestone gives on top of +1% Bits and +2% bank interest. */
@@ -86,6 +90,9 @@ public final class Pages {
 	private final Map<String, List<Roll>> loot = new LinkedHashMap<>();
 	private final Map<String, Integer> lootIcons = new HashMap<>();
 	private final List<Pet> pets = new ArrayList<>();
+	/** The pets by their library id without the rarity, and by their name. */
+	private final Map<String, Pet> petIds = new HashMap<>();
+	private final Map<String, Pet> petNames = new HashMap<>();
 	private final Map<String, String> materials = new HashMap<>();
 	private final List<Donation> donations = new ArrayList<>();
 	private final Map<String, Donation> byKey = new HashMap<>();
@@ -107,7 +114,10 @@ public final class Pages {
 			JsonObject pet = all.getAsJsonObject(name.getAsString());
 			List<Rarity> rarities = new ArrayList<>();
 			for (var r : pet.getAsJsonObject("rarities").entrySet()) rarities.add(rarity(r.getKey(), r.getValue().getAsJsonObject()));
-			pets.add(new Pet(name.getAsString(), text(pet, "type"), rarities));
+			Pet added = new Pet(name.getAsString(), text(pet, "type"), rarities);
+			pets.add(added);
+			petNames.put(added.name(), added);
+			for (Rarity r : rarities) petIds.put(RARITY_ID.matcher(r.id()).replaceFirst(""), added);
 		}
 
 		for (JsonElement element : pages.getAsJsonObject("museum").getAsJsonArray("donations")) {
@@ -271,6 +281,18 @@ public final class Pages {
 
 	public List<Pet> pets() {
 		return pets;
+	}
+
+	/** The pet of a library id like SCATHA;4, or null for things that are not pets. */
+	public Pet petOf(String id) {
+		Matcher rarity = RARITY_ID.matcher(id);
+		return rarity.find() ? petIds.get(rarity.replaceFirst("")) : null;
+	}
+
+	/** The pet of a recipe like "Scatha Pet — Epic", or null for things that are not pets. */
+	public Pet petNamed(String item) {
+		Matcher name = PET_NAME.matcher(item);
+		return name.matches() ? petNames.get(name.group(1)) : null;
 	}
 
 	/** The library id of an item Kat asks for, or null. */

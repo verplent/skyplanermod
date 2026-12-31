@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.Materials;
+import io.github.verplent.skyblockplanner.Pages;
 import io.github.verplent.skyblockplanner.PlannerData;
 import io.github.verplent.skyblockplanner.client.Ui.Weight;
 import java.awt.Rectangle;
@@ -1065,7 +1066,12 @@ public final class PlannerScreen extends Screen {
 				return entryGrid(uses, mainX + ui.px(20), top + ui.px(36), inner);
 			}) + gap;
 		}
-		return Math.max(detailsEnd, at - gap);
+		return petCard(PlannerClient.pages().petOf(found.id()), x, Math.max(detailsEnd, at - gap), w);
+	}
+
+	/** Kat's prices and the stats of every rarity under the page of a pet. Nothing for other items. */
+	private int petCard(Pages.Pet pet, int x, int y, int w) {
+		return pet == null ? y : extraPage.petCard(pet, x, y + ui.px(16), w);
 	}
 
 	private int drawDetails(Library.Entry found, int x, int y, int w) {
@@ -1343,11 +1349,12 @@ public final class PlannerScreen extends Screen {
 		Materials.Plan plan = main == null ? null : Materials.plan(data, item, 1, owned());
 		int progressEnd = card(rightX, y, right, top -> drawProgress(plan, rightX + ui.px(20), top, right - ui.px(40)));
 		y = Math.max(recipeEnd, progressEnd) + gap;
-		if (plan == null) return y - gap;
+		Pages.Pet pet = PlannerClient.pages().petNamed(item);
+		if (plan == null) return petCard(pet, x, y - gap, w);
 		int top = y;
 		int treeEnd = card(x, top, leftW, at -> drawTree(plan, x + ui.px(20), at, leftW - ui.px(40)));
 		int totalEnd = card(rightX, top, right, at -> drawTotals(plan, rightX + ui.px(20), at, right - ui.px(40)));
-		return Math.max(treeEnd, totalEnd);
+		return petCard(pet, x, Math.max(treeEnd, totalEnd), w);
 	}
 
 	private int drawRecipe(List<PlannerData.Recipe> recipes, int x, int y, int w) {
