@@ -98,6 +98,12 @@ final class Inspect {
 	}
 
 	/** Reads what the player has, away from the game's thread. */
+	/** The same without prices and networth, for the sync of the player's own profile. */
+	static CompletableFuture<Report> read(Players.Shown shown, Library library, boolean worth) {
+		if (worth) return read(shown, library);
+		return CompletableFuture.supplyAsync(() -> report(shown, null, library), WORK);
+	}
+
 	static CompletableFuture<Report> read(Players.Shown shown, Library library) {
 		return networth().thenApplyAsync(networth -> report(shown, networth, library), WORK);
 	}

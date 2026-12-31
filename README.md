@@ -31,6 +31,8 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **The Recipes menu** in the side menu is the desktop planner's: drill parts, gear, tools, every mining pet with what Kat takes for each rarity, and the full projects, sorted by their HOTM tier.
 - **The Dye Planner** is the desktop planner's: put together an outfit, pick a piece, give it any dye or a helmet skin, and drag the model to turn it.
 - **The search calculates** like the desktop planner's: type `64 * 1.5k` or `2m / 3`, and **Enter** copies the result.
+- **Your player** in the settings is the desktop planner's profile sync: the planner loads your SkyBlock profile every 5 minutes, through the same player service, and then also counts what is in your ender chest, backpacks, vault and sacks, your essence and your pets. Your Forge shows on the Overview. Without a saved player it uses the name you play with. **Remove player** turns it off.
+- **Notifications** are the desktop planner's: a pop-up before an event of the calendar starts, 0 to 60 minutes ahead, and when an item in your Forge is done. Turn each event on or off, and the sound. Price alerts follow the same switch. Open them from the settings or the Event calendar.
 - **The themes** of the desktop planner are in the settings: Ember, Burgundy and Glass. Glass makes the planner see-through, so the game shows behind it, with its opacity and color.
 - **Escape** closes the planner.
 - **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.

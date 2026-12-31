@@ -196,6 +196,7 @@ public final class PlannerScreen extends Screen {
 	@Override
 	protected void init() {
 		minecraft.textInputManager().startTextInput(this);
+		app.me().opened();
 	}
 
 	@Override
@@ -407,7 +408,10 @@ public final class PlannerScreen extends Screen {
 		long now = System.currentTimeMillis();
 		if (now >= nextCount) {
 			nextCount = now + 500;
-			owned = Inventory.count(data);
+			// What is carried, counted live, and what the synced profile has elsewhere: ender chest, backpacks, sacks.
+			Map<String, Long> all = new java.util.HashMap<>(Inventory.count(data));
+			data.byName(app.me().stock()).forEach((name, count) -> all.merge(name, count, Long::sum));
+			owned = all;
 		}
 		return owned;
 	}
@@ -1677,7 +1681,7 @@ public final class PlannerScreen extends Screen {
 		return card(x, y, width, top -> {
 			int left = x + ui.px(20);
 			int right = x + width - ui.px(20);
-			int at = top;
+			int at = yourPlayer(left, top, right - left);
 			Map<String, Object> key = OpenKey.state();
 			boolean choosingKey = (Boolean) key.get("choosing");
 			int start = at;
@@ -1755,12 +1759,57 @@ public final class PlannerScreen extends Screen {
 				}
 			}
 
+			start = at;
+			at = setting("Notifications", app.notifications().on() ? "Pop-ups before events start, and when your Forge is done." : "Turned off.", left, at, right - left);
+			button("~open-notifications", "Open", right, start + ui.px(28), false, true, () -> openExtra("notifications"));
+
 			at = setting("Desktop planner", PlannerApp.sharesWithDesktop()
 					? "Your pins are shared with the desktop planner on this computer."
 					: "Install the desktop planner to share your pins with it.", left, at, right - left);
 			at = setting("Commands", "/sp opens the planner, /sp <item> searches, /sp overlays edits the overlays.", left, at, right - left);
 			return at - ui.px(18);
 		});
+	}
+
+	/** What is typed as the player's name, before it is saved. */
+	private String typedName;
+
+	/** The desktop's "Your player": the profile the planner keeps loaded. */
+	private int yourPlayer(int x, int y, int w) {
+		MyPlayer me = app.me();
+		ui.text("Your player", x, y + ui.px(14), 14, Weight.MEDIUM, TEXT);
+		int at = y + ui.px(34);
+		for (String part : ui.wrap(me.status(), w, 12, Weight.REGULAR)) {
+			ui.text(part, x, at, 12, Weight.REGULAR, MUTED);
+			at += ui.px(17);
+		}
+		int row = at + ui.px(4);
+		int middle = row + ui.px(20);
+		if (me.saved()) {
+			int bx = ui.text(ui.cut(me.name(), ui.px(200), 14, Weight.BOLD), x, middle, 14, Weight.BOLD, TEXT) + ui.px(14);
+			MyPlayer.Synced synced = me.current();
+			if (synced != null && synced.profiles.size() > 1) {
+				List<Kit.Choice> choices = new ArrayList<>();
+				choices.add(new Kit.Choice("", "Last played"));
+				for (Players.Profile profile : synced.profiles) choices.add(new Kit.Choice(profile.id(), profile.name()));
+				kit.select("me-profile", null, choices, me.profile() == null ? "" : me.profile(), bx, row, ui.px(170), me::chooseProfile);
+				bx += ui.px(178);
+			}
+			Rectangle again = button("~me-sync", "Sync now", bx, middle, false, false, () -> {
+				if (!me.busy()) me.sync(null, true);
+			});
+			button("~me-remove", "Remove player", again.x + again.width + ui.px(8), middle, false, false, me::remove);
+		} else {
+			if (typedName == null) typedName = me.name() == null ? "" : me.name();
+			Runnable save = () -> {
+				if (!typedName.isBlank() && !me.busy()) me.sync(typedName.strip(), false);
+			};
+			kit.textBox("me-name", "Minecraft name…", typedName, x, row, ui.px(260), text -> typedName = text, save, 16);
+			button("~me-save", "Save", x + ui.px(268), middle, true, false, save);
+		}
+		int end = row + ui.px(41);
+		ui.fill(x, end + ui.px(10), w, line(), EDGE);
+		return end + ui.px(24);
 	}
 
 	private static Theme.Look copy(Theme.Look look) {

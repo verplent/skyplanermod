@@ -68,7 +68,7 @@ final class ExtraPage {
 	private record Piece(String text, int color) {
 	}
 
-	static final List<String> KEYS = List.of("home", "nucleus", "kat", "museum", "values", "dye");
+	static final List<String> KEYS = List.of("home", "nucleus", "kat", "museum", "values", "dye", "notifications");
 	/** The colors of the game's words, as the desktop shows them. */
 	private static final Map<String, Integer> COLORS = Map.ofEntries(Map.entry("gold", 0xFFFFB84D), Map.entry("green", 0xFF6FE07A), Map.entry("aqua", 0xFF6FE3F2),
 			Map.entry("light_purple", 0xFFF58AF0), Map.entry("yellow", 0xFFF7E463), Map.entry("red", 0xFFFF7474), Map.entry("blue", 0xFF8D9BFF),
@@ -134,6 +134,7 @@ final class ExtraPage {
 			case "values" -> values(x, y, w);
 			case "home" -> home(x, y, w);
 			case "dye" -> dyePage().draw(x, y, w);
+			case "notifications" -> notifications(x, y, w);
 			default -> nucleus(x, y, w);
 		};
 	}
@@ -925,8 +926,88 @@ final class ExtraPage {
 		int sideX = side ? x + mainW + gap : x;
 		int sideY = side ? top : at + gap;
 		sideY = kit.card(sideX, sideY, sideW, inside -> todo(sideX + px(20), inside, sideW - px(40))) + gap;
+		if (!s.app.me().forgeSlots().isEmpty() || s.app.me().forgeSlotCount() >= 2) {
+			int forgeY = sideY;
+			sideY = kit.card(sideX, forgeY, sideW, inside -> forge(sideX + px(20), inside, sideW - px(40))) + gap;
+		}
 		sideY = kit.card(sideX, sideY, sideW, inside -> mayor(sideX + px(20), inside, sideW - px(40)));
 		return Math.max(at, sideY);
+	}
+
+	/** The player's Forge, from their synced profile, as on the desktop's overview. */
+	private int forge(int x, int y, int w) {
+		Ui ui = s.ui;
+		MyPlayer me = s.app.me();
+		List<MyPlayer.Slot> slots = me.forgeSlots();
+		ui.text("Forge", x, y + px(10), 16, Weight.BOLD, TEXT);
+		String count = slots.size() + " / " + me.forgeSlotCount() + " slots in use";
+		ui.text(count, x + w - ui.textWidth(count, 12, Weight.REGULAR), y + px(10), 12, Weight.REGULAR, MUTED);
+		y += px(30);
+		long now = System.currentTimeMillis();
+		for (MyPlayer.Slot slot : slots) {
+			int h = px(58);
+			Rectangle place = new Rectangle(x, y, w, h);
+			boolean ready = slot.end() > 0 && slot.end() <= now;
+			ui.box(x, y, w, h, px(9), s.overContent(place) ? HOVER : SURFACE, ready ? 0xFF4FBF6A : EDGE);
+			io.github.verplent.skyblockplanner.PlannerData.Item item = PlannerClient.data().items().get(slot.name());
+			if (item != null && item.icon() >= 0) ui.icon(item.icon(), x + px(10), y + (h - px(28)) / 2, px(28));
+			int tx = x + px(48);
+			ui.text(ui.cut(slot.name(), w - px(58), 14, Weight.BOLD), tx, y + px(16), 14, Weight.BOLD, TEXT);
+			String when = slot.end() == 0 ? "Forge time unknown" : ready ? "Ready to collect" : Notifications.until(slot.end() - now).substring(3) + " left · " + TrailPage.date(slot.end());
+			ui.text(ui.cut(when, w - px(58), 12, Weight.REGULAR), tx, y + px(34), 12, Weight.REGULAR, ready ? 0xFF79EB95 : MUTED);
+			if (!ready && slot.end() > 0) {
+				double part = Math.clamp((now - slot.start()) / (double) (slot.end() - slot.start()), 0, 1);
+				kit.bar(tx, y + px(46), w - px(58), px(4), part);
+			}
+			if (item != null) s.next.add(new Control("~forge:" + slot.slot(), place, () -> s.openItem(slot.name())));
+			y += h + px(6);
+		}
+		MyPlayer.Synced synced = me.current();
+		String note = slots.isEmpty() ? "Nothing is in the forge." : synced == null ? "" : "From your profile at " + Notifications.clock(synced.at) + ". Changes in the game show up after the next sync.";
+		return note.isEmpty() ? y : kit.small(note, x, y + px(4), w);
+	}
+
+	// ---- Notifications ----
+
+	private int notifications(int x, int y, int w) {
+		Ui ui = s.ui;
+		Notifications n = s.app.notifications();
+		y = hero("Events", s.library.navIcon("Event Calendar"), "Notifications",
+				"A pop-up on top of the game before an event starts. Turn each one on or off. Price alerts are set in the item value tracker.", x, y, w);
+		int gap = px(16);
+		y = kit.card(x, y, w, top -> {
+			int in = x + px(20);
+			int iw = Math.min(w - px(40), px(520));
+			int at = kit.check("notify:on", n.on(), "Notifications", null, in, top, iw, () -> n.change(() -> n.saved().on = !n.saved().on)) + px(8);
+			List<Kit.Choice> leads = new ArrayList<>();
+			for (int i = 0; i < Notifications.LEADS.length; i++) leads.add(new Kit.Choice(String.valueOf(Notifications.LEADS[i]), Notifications.LEAD_NAMES[i]));
+			at = kit.select("notify-lead", "Show them", leads, String.valueOf(n.saved().lead), in, at, px(260),
+					value -> n.change(() -> n.saved().lead = Integer.parseInt(value))) + px(8);
+			at = kit.check("notify:sound", n.sound(), "Sound", null, in, at, iw, () -> n.change(() -> n.saved().sound = !n.saved().sound)) + px(10);
+			kit.smallButton("~notify-test", "Show a test notification", in, at, false, n::test);
+			at += px(36) + px(10);
+			return kit.small("They show over the game as pop-ups and as the game's own messages, also while the planner is closed. Mayor events need the current election, which the planner loads from Hypixel.",
+					in, at, w - px(40));
+		}) + gap;
+		long now = System.currentTimeMillis();
+		for (Notifications.Group group : Notifications.groups()) {
+			y = kit.card(x, y, w, top -> {
+				int in = x + px(20);
+				int after = kit.title(group.title(), in, top);
+				return kit.grid(group.names().size(), 300, in, after, w - px(40), (i, cx, cy, cw) -> {
+					String name = group.names().get(i);
+					int h = px(58);
+					boolean on = n.isOn(name);
+					ui.box(cx, cy, cw, h, px(9), SURFACE, EDGE);
+					int color = n.on() ? TEXT : MUTED;
+					ui.text(ui.cut(name, cw - px(90), 14, Weight.BOLD), cx + px(14), cy + px(19), 14, Weight.BOLD, color);
+					ui.text(ui.cut(n.next(name, now), cw - px(90), 12, Weight.REGULAR), cx + px(14), cy + px(39), 12, Weight.REGULAR, MUTED);
+					s.toggle("~notify-event:" + name, on, cx + cw - px(14), cy + h / 2, () -> n.change(() -> n.saved().events.put(name, !on)));
+					return cy + h;
+				});
+			}) + gap;
+		}
+		return y;
 	}
 
 	private int todo(int x, int y, int w) {
@@ -1064,6 +1145,6 @@ final class ExtraPage {
 	}
 
 	static String label(String key) {
-		return Objects.requireNonNull(new LinkedHashMap<>(Map.of("home", "Overview", "nucleus", "Nucleus Calculator", "kat", "Kat pet care", "museum", "Museum", "values", "Item value tracker", "dye", "Dye Planner")).get(key));
+		return Objects.requireNonNull(new LinkedHashMap<>(Map.of("home", "Overview", "nucleus", "Nucleus Calculator", "kat", "Kat pet care", "museum", "Museum", "values", "Item value tracker", "dye", "Dye Planner", "notifications", "Notifications")).get(key));
 	}
 }

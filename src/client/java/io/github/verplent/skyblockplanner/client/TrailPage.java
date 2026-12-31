@@ -71,11 +71,11 @@ final class TrailPage {
 	private static final int STRONG_EDGE = 0xFF434348;
 
 	// The SkyBlock calendar: its epoch, 20-minute days, 31-day months, 372-day years.
-	private static final long EPOCH = 1560275700000L;
-	private static final long DAY = 1200000L;
-	private static final long YEAR = 372 * DAY;
+	static final long EPOCH = 1560275700000L;
+	static final long DAY = 1200000L;
+	static final long YEAR = 372 * DAY;
 	/** Name, offsets in the period, period, duration, like the desktop's v7Schedule. */
-	private static final Object[][] SCHEDULE = {{"Election / term ends", new long[] {88 * DAY}, YEAR, 1L}, {"Election opens", new long[] {181 * DAY}, YEAR, 1L},
+	static final Object[][] SCHEDULE = {{"Election / term ends", new long[] {88 * DAY}, YEAR, 1L}, {"Election opens", new long[] {181 * DAY}, YEAR, 1L},
 			{"Traveling Zoo (Summer)", new long[] {93 * DAY}, YEAR, 3 * DAY}, {"Traveling Zoo (Winter)", new long[] {279 * DAY}, YEAR, 3 * DAY},
 			{"Hoppity’s Hunt", new long[] {0}, YEAR, 93 * DAY}, {"Harvest Feast", new long[] {186 * DAY}, YEAR, 93 * DAY},
 			{"Spooky Festival", new long[] {245 * DAY}, YEAR, 3 * DAY}, {"Season of Jerry", new long[] {364 * DAY}, YEAR, 3 * DAY},
@@ -85,7 +85,7 @@ final class TrailPage {
 			{"Miria / Agatha contests", new long[] {0}, DAY, DAY - 30000}, {"Mild weather", new long[] {2 * DAY, 5 * DAY}, 9 * DAY, DAY},
 			{"Extreme weather", new long[] {8 * DAY}, 9 * DAY, DAY}};
 	/** The events a mayor's perk brings: name, perk, and offsets, period and duration, or none for the whole term. */
-	private static final Object[][] MAYOR_SCHEDULE = {{"Mining Fiesta", "mining fiesta"}, {"Fishing Festival", "fishing festival", new long[] {0}, 31 * DAY, 3 * DAY},
+	static final Object[][] MAYOR_SCHEDULE = {{"Mining Fiesta", "mining fiesta"}, {"Fishing Festival", "fishing festival", new long[] {0}, 31 * DAY, 3 * DAY},
 			{"Mythological Ritual", "mythological ritual"}, {"Carnival", "chivalrous carnival"},
 			{"Stock Exchange", "stock exchange", new long[] {26 * DAY}, 31 * DAY, 5 * DAY}, {"Grand Feast", "grand feast"}, {"Jerrypocalypse", "jerrypocalypse"},
 			{"Darker Auctions", "darker auctions", new long[] {0}, 3 * DAY, 1L}};
@@ -577,6 +577,11 @@ final class TrailPage {
 		return events;
 	}
 
+	/** When the current mayor's term ends. */
+	static long termEnd(long now) {
+		return recurring(88 * DAY, YEAR, YEAR, now)[1];
+	}
+
 	static String duration(long ms) {
 		long m = Math.max(0, (long) Math.ceil(ms / 60000.0));
 		return m / 1440 + "d " + m % 1440 / 60 + "h " + m % 60 + "m";
@@ -592,6 +597,8 @@ final class TrailPage {
 		List<String> perks = Election.perks();
 		long perksUpdated = Election.state() == null ? 0 : Election.state().updated();
 		y = hero("Events", s.library.navIcon("Event Calendar"), "Event Calendar", x, y, w);
+		kit.smallButton("~calendar-notifications", "Notifications", x, y - px(8), false, () -> s.openExtra("notifications"));
+		y += px(40);
 		y = kit.small("Local real-world time · scheduled estimates. Server exceptions and unannounced events may differ. Mayor events require a recent online election update.",
 				x, y, w) + px(14);
 		long now = System.currentTimeMillis();

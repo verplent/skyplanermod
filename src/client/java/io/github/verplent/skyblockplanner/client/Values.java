@@ -243,6 +243,8 @@ final class Values {
 	}
 
 	private void checkAlerts() {
+		// Paused while notifications are turned off, as in the desktop planner.
+		if (!app.notifications().on()) return;
 		boolean changed = false;
 		for (String id : waiting()) {
 			Alert alert = alert(id);
@@ -262,7 +264,7 @@ final class Values {
 			// A toast of the game, so that it shows also while the planner and its notes are closed.
 			SystemToast.add(Minecraft.getInstance().gui.toastManager(), new SystemToast.SystemToastId(8000L), Component.literal(name), Component.literal(text));
 			app.note(name, text);
-			Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.5f));
+			if (app.notifications().sound()) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.5f));
 		}
 		if (changed) {
 			save();

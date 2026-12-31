@@ -54,6 +54,10 @@ final class PlayerPage {
 			Map.entry("no-profiles", "This player has no SkyBlock profile."),
 			Map.entry("offline", "No connection. Check your internet and try again."),
 			Map.entry("unknown", "This player could not be read. Try again, or report it if it keeps happening."));
+	static String explain(String code) {
+		return ERRORS.getOrDefault(code, ERRORS.get("unknown"));
+	}
+
 	private static final String[][] SLAYERS = {
 			{"Revenant_Horror", "zombie", "ROTTEN_FLESH"}, {"Tarantula_Broodfather", "spider", "STRING"}, {"Sven_Packmaster", "wolf", "MUTTON"},
 			{"Voidgloom_Seraph", "enderman", "ENDER_PEARL"}, {"Inferno_Demonlord", "blaze", "BLAZE_ROD"}, {"Riftstalker_Bloodfiend", "vampire", "REDSTONE"}};

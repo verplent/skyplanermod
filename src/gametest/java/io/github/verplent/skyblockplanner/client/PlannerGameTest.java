@@ -596,13 +596,17 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				 "fairy_soul":{"total_collected":200},
 				 "accessory_bag_storage":{"highest_magical_power":850,"selected_power":"silky"},
 				 "player_stats":{"kills":{"total":12345},"highest_critical_damage":2500000.5},
-				 "inventory":{"inv_contents":{"type":0,"data":"%3$s"},"inv_armor":{"type":0,"data":"%4$s"}},
+				 "inventory":{"inv_contents":{"type":0,"data":"%3$s"},"inv_armor":{"type":0,"data":"%4$s"},"sacks_counts":{"MITHRIL_ORE":5000}},
+				 "forge":{"forge_processes":{"forge_1":{"1":{"type":"FORGING","id":"GOLDEN_PLATE","startTime":%5$d,"slot":1},
+				  "2":{"type":"FORGING","id":"GOLDEN_PLATE","startTime":%6$d,"slot":2}}}},
 				 "pets_data":{"pets":[{"type":"ENDERMAN","tier":"LEGENDARY","exp":0,"active":true,"heldItem":null,"candyUsed":0},
 				  {"type":"BEE","tier":"RARE","exp":5000,"active":false}]}}""";
 		return """
 				{"success":true,"profiles":[
 				 {"profile_id":"p1","cute_name":"Apple","selected":true,"banking":{"balance":1234567},"members":{"%1$s":%2$s}},
-				 {"profile_id":"p2","cute_name":"Banana","selected":false,"game_mode":"ironman","members":{"%1$s":%2$s}}]}""".formatted(PLAYER, member.formatted(null, null, INVENTORY, ARMOR));
+				 {"profile_id":"p2","cute_name":"Banana","selected":false,"game_mode":"ironman","members":{"%1$s":%2$s}}]}""".formatted(PLAYER, member.formatted(null, null, INVENTORY, ARMOR,
+				// A Golden Plate, 6 hours in the forge, done 40 seconds after this answer. Hypixel's answers are kept for 2 minutes.
+				System.currentTimeMillis() - 21_600_000L + 40_000, System.currentTimeMillis()));
 	}
 
 	// An Aspect of the End with 10 potato books in the hotbar and 64 Enchanted Diamonds, as Hypixel packs them.
@@ -625,6 +629,59 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		else if (address.endsWith("/skyblock/items")) answer = new Players.Answer(200, "{\"success\":true,\"items\":[]}");
 		else answer = new Players.Answer(404, "");
 		return CompletableFuture.completedFuture(answer);
+	}
+
+	/** The desktop's "Your player": the sync, what it counts, the Forge, and its notification. */
+	private void yourPlayer() {
+		clickPlanner("nav:settings");
+		check(!context.computeOnClient(client -> app().me().saved()), "A player is saved before the test saved one");
+		clickPlanner("text:me-name");
+		context.getInput().typeChars("TestMiner");
+		clickPlanner("me-save");
+		waitFor("the sync", 20, client -> !app().me().busy());
+		check(app().me().error() == null, "The sync failed: " + app().me().error());
+		MyPlayer.Synced synced = context.computeOnClient(client -> app().me().current());
+		check(synced != null && synced.profileName.equals("Apple"), "The profile was not synced");
+		check(synced.stock.getOrDefault("MITHRIL_ORE", 0L) == 5000 && synced.stock.getOrDefault("ESSENCE_DIAMOND", 0L) == 500, "Sacks or essence missing: " + synced.stock);
+		check(!synced.stock.containsKey("ASPECT_OF_THE_END"), "The carried inventory should be counted live, not from the profile");
+		List<MyPlayer.Slot> slots = context.computeOnClient(client -> app().me().forgeSlots());
+		check(slots.size() == 2 && slots.getFirst().end() < slots.get(1).end() && slots.getFirst().name().equals("Golden Plate"), "Wrong forge: " + slots);
+		settle();
+		context.takeScreenshot("your-player");
+		// The other profile.
+		clickPlanner("select:me-profile");
+		clickPlanner("choice:p2");
+		waitFor("the other profile", 20, client -> !app().me().busy());
+		check("Banana".equals(context.computeOnClient(client -> app().me().current().profileName)), "The profile was not changed");
+		clickPlanner("select:me-profile");
+		clickPlanner("choice:");
+
+		// The Forge's notification, and the Forge on the overview.
+		waitFor("the forge notification", 75, client -> app().notifications().history().contains("Golden Plate"));
+		clickPlanner("nav:home");
+		reveal("~forge:1");
+		settle();
+		context.takeScreenshot("overview-forge");
+
+		// The notifications page.
+		clickPlanner("nav:settings");
+		clickPlanner("open-notifications");
+		check("notifications".equals(context.computeOnClient(client -> screen().extra())), "The notifications did not open");
+		reveal("~notify-event:Dark Auction");
+		boolean before = context.computeOnClient(client -> app().notifications().isOn("Dark Auction"));
+		clickPlanner("notify-event:Dark Auction");
+		check(context.computeOnClient(client -> app().notifications().isOn("Dark Auction")) != before, "The switch did not change");
+		clickPlanner("notify-event:Dark Auction");
+		press(InputConstants.KEY_HOME);
+		clickPlanner("notify-test");
+		check(context.computeOnClient(client -> app().notifications().history().contains("Test notification")), "No test notification");
+		settle();
+		context.takeScreenshot("notifications");
+		check(context.computeOnClient(client -> Notifications.until(90 * 60_000L)).equals("In 1 h 30 min"), "Wrong wait text");
+
+		clickPlanner("nav:settings");
+		clickPlanner("me-remove");
+		check(context.computeOnClient(client -> app().me().current() == null && app().me().name() == null), "The player was not removed");
 	}
 
 	/** Looks up a player, marks them, and loads their HOTM tree into the calculator. */
@@ -717,6 +774,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			check("not-found".equals(screen().players.error()), "Wrong error: " + screen().players.error());
 			settle();
 			context.takeScreenshot("player-error");
+
+			yourPlayer();
 
 			// A real player, only when asked for, because it needs the internet.
 			String name = System.getenv("SKYBLOCK_PLANNER_TEST_PLAYER");
