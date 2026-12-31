@@ -122,9 +122,11 @@ final class DyePage {
 	private final Kit kit;
 	private final Saved saved;
 	private int selected = ALL;
-	private boolean showDyes;
+	private String tab = "armor";
+	/** Shows only the skins for the helmet that is worn. */
+	private boolean fitting;
 	private String kind = "all";
-	private final Map<Boolean, String> queries = new HashMap<>(Map.of(true, "", false, ""));
+	private final Map<String, String> queries = new HashMap<>(Map.of("armor", "", "skins", "", "dyes", ""));
 	private double yaw = View.PLAYER.yaw();
 	private double pitch = View.PLAYER.pitch();
 	private int newThumbs;
@@ -271,6 +273,15 @@ final class DyePage {
 		});
 	}
 
+	/** Also puts on a helmet that takes the skin, if the one that is worn doesn't. */
+	private void wear(Skin skin) {
+		change(slots -> {
+			if (!skin.helmets.contains(slots.getFirst().id)) slots.set(0, new Slot(skin.helmets.getFirst()));
+			slots.getFirst().skin = skin.id;
+			slots.getFirst().dye = "";
+		});
+	}
+
 	private List<Slot> toDye() {
 		return (selected == ALL ? saved.slots : List.of(saved.slots.get(selected))).stream().filter(DyePage::canDye).toList();
 	}
@@ -350,14 +361,14 @@ final class DyePage {
 		s.ui.picture(stage.id, x, y, w, h);
 	}
 
-	/** The picture of a set or a single piece, once there is time to draw it. */
-	private void thumb(List<Piece> pieces, int only, int x, int y, int w, int h) {
-		String key = w + "|" + pieces.stream().map(piece -> piece == null ? "" : piece.id).toList();
+	/** The picture of a set or a single piece, once there is time to draw it. looks: null where there is no piece. */
+	private void thumb(List<String> looks, int only, int x, int y, int w, int h) {
+		String key = w + "|" + only + "|" + looks;
 		Picture picture = thumbs.get(key);
 		if (picture == null) {
 			if (newThumbs++ >= THUMBS_A_FRAME) return;
 			picture = new Picture(w, h);
-			picture.draw(pieces.stream().map(piece -> piece == null ? null : new Worn(piece.look, null)).toList(), only == ALL ? View.PLAYER : CLOSE[only]);
+			picture.draw(looks.stream().map(look -> look == null ? null : new Worn(look, null)).toList(), only == ALL ? View.PLAYER : CLOSE[only]);
 			thumbs.put(key, picture);
 			if (thumbs.size() > THUMBS) {
 				Iterator<Picture> oldest = thumbs.values().iterator();
@@ -384,7 +395,8 @@ final class DyePage {
 		ui.icon(s.library.navIcon("Dye Planner"), x + px(5), y + px(5), px(32));
 		ui.text("Dye Planner", x + box + px(10), y + box / 2, 28, Weight.BOLD, TITLE);
 		y += box + px(6);
-		y = kit.paragraph("All " + data().pieces.size() + " armor pieces and " + data().dyes.size() + " dyes of the game. Pick armor, then a dye for one piece or all of them.",
+		y = kit.paragraph("All " + data().pieces.size() + " armor pieces, " + data().skins.size() + " helmet skins and " + data().dyes.size()
+				+ " dyes of the game. Pick armor, then a helmet skin and a dye for one piece or all of them.",
 				x, y, w, 14, Weight.REGULAR, MUTED) + px(20);
 		int gap = px(16);
 		if (w < px(760)) {
@@ -480,16 +492,13 @@ final class DyePage {
 		Slot helmet = saved.slots.getFirst();
 		List<Skin> skins = skinsFor(helmet.id);
 		if (!skins.isEmpty()) {
-			ui.text("Helmet skin", x, y + px(18), 12, Weight.REGULAR, MUTED);
-			int label = ui.textWidth("Helmet skin", 12, Weight.REGULAR) + px(10);
-			Buttons row = new Buttons(x + label, y, w - label);
-			row.add("~dye-skin:", "None", helmet.skin.isEmpty(), () -> change(slots -> helmet.skin = ""));
-			for (Skin skin : skins) {
-				row.add("~dye-skin:" + skin.id, skin.name, skin.id.equals(helmet.skin), () -> change(slots -> {
-					helmet.skin = skin.id;
-					helmet.dye = "";
-				}));
-			}
+			Buttons row = new Buttons(x, y, w);
+			row.add("~dye-skins", "Helmet skins (" + skins.size() + ")", false, () -> {
+				tab = "skins";
+				fitting = true;
+				queries.put("skins", "");
+			});
+			if (!helmet.skin.isEmpty()) row.add("~dye-skin-off", "Remove skin", false, () -> change(slots -> slots.getFirst().skin = ""));
 			y = row.end() + px(8);
 		}
 		Buttons row = new Buttons(x, y, w);
@@ -508,23 +517,45 @@ final class DyePage {
 
 	private boolean fits(String text) {
 		String lower = text.toLowerCase(Locale.ROOT);
-		for (String word : queries.get(showDyes).toLowerCase(Locale.ROOT).strip().split("\\s+")) if (!lower.contains(word)) return false;
+		for (String word : queries.get(tab).toLowerCase(Locale.ROOT).strip().split("\\s+")) if (!lower.contains(word)) return false;
 		return true;
 	}
 
 	private int choices(int x, int y, int w) {
 		Buttons tabs = new Buttons(x, y, w);
-		tabs.add("~dye-tab:armor", "Armor", !showDyes, () -> showDyes = false);
-		tabs.add("~dye-tab:dyes", "Dyes", showDyes, () -> showDyes = true);
+		tabs.add("~dye-tab:armor", "Armor", tab.equals("armor"), () -> tab = "armor");
+		tabs.add("~dye-tab:skins", "Helmet skins", tab.equals("skins"), () -> {
+			tab = "skins";
+			fitting = false;
+		});
+		tabs.add("~dye-tab:dyes", "Dyes", tab.equals("dyes"), () -> tab = "dyes");
 		y = tabs.end() + px(10);
-		boolean forDyes = showDyes;
-		y = kit.textBox(forDyes ? "dye-search" : "armor-search", forDyes ? "Search dyes…" : "Search armor…", queries.get(forDyes), x, y, w, text -> queries.put(forDyes, text)) + px(10);
-		return showDyes ? dyes(x, y, w) : armor(x, y, w);
+		String shown = tab;
+		String hint = "Search " + (shown.equals("skins") ? "helmet skins" : shown) + "…";
+		y = kit.textBox(shown.equals("dyes") ? "dye-search" : shown + "-search", hint, queries.get(shown), x, y, w, text -> queries.put(shown, text)) + px(10);
+		return switch (shown) {
+			case "dyes" -> dyes(x, y, w);
+			case "skins" -> skins(x, y, w);
+			default -> armor(x, y, w);
+		};
 	}
 
 	/** Whether anything of this place is in sight, so that it has to be drawn. */
 	private boolean seen(int y, int h) {
 		return !s.ui.dry && y + h > s.content.y && y < s.content.y + s.content.height;
+	}
+
+	/** A name in the middle, on two lines if it needs them. */
+	private void label(String name, int x, int middle, int w) {
+		Ui ui = s.ui;
+		List<String> lines = ui.wrap(name, w - px(12), 12, Weight.MEDIUM);
+		if (lines.size() > 2) lines = List.of(lines.get(0), String.join(" ", lines.subList(1, lines.size())));
+		middle -= (lines.size() - 1) * px(8);
+		for (String line : lines) {
+			String text = ui.cut(line, w - px(12), 12, Weight.MEDIUM);
+			ui.text(text, x + (w - ui.textWidth(text, 12, Weight.MEDIUM)) / 2, middle, 12, Weight.MEDIUM, TEXT);
+			middle += px(16);
+		}
 	}
 
 	private int armor(int x, int y, int w) {
@@ -557,15 +588,38 @@ final class DyePage {
 			boolean on = true;
 			for (Piece piece : armor.pieces) if (piece != null && !saved.slots.get(piece.slot).id.equals(piece.id)) on = false;
 			ui.box(cx, cy, cw, cellH, px(9), s.overContent(place) ? HOVER : SURFACE, on ? ACCENT : EDGE);
-			thumb(armor.pieces, only, cx + (cw - px(66)) / 2, cy + px(6), px(66), px(78));
-			List<String> lines = ui.wrap(armor.name, cw - px(12), 12, Weight.MEDIUM);
-			if (lines.size() > 2) lines = List.of(lines.get(0), String.join(" ", lines.subList(1, lines.size())));
-			int middle = cy + px(107) - (lines.size() - 1) * px(8);
-			for (String line : lines) {
-				String text = ui.cut(line, cw - px(12), 12, Weight.MEDIUM);
-				ui.text(text, cx + (cw - ui.textWidth(text, 12, Weight.MEDIUM)) / 2, middle, 12, Weight.MEDIUM, TEXT);
-				middle += px(16);
-			}
+			thumb(armor.pieces.stream().map(piece -> piece == null ? null : piece.look).toList(), only, cx + (cw - px(66)) / 2, cy + px(6), px(66), px(78));
+			label(armor.name, cx, cy + px(107), cw);
+			return cy + cellH;
+		});
+	}
+
+	private int skins(int x, int y, int w) {
+		Buttons kinds = new Buttons(x, y, w);
+		kinds.add("~dye-skins:all", "All", !fitting, () -> fitting = false);
+		kinds.add("~dye-skins:fitting", "For my helmet", fitting, () -> fitting = true);
+		kinds.add("~dye-skins:none", "No skin", false, () -> change(slots -> slots.getFirst().skin = ""));
+		y = kinds.end() + px(10);
+		Slot helmet = saved.slots.getFirst();
+		List<Skin> shown = new ArrayList<>(data().skins.stream().filter(skin -> (!fitting || skin.helmets.contains(helmet.id))
+				&& fits(skin.name + " " + skin.helmets.stream().map(id -> data().pieces.get(id).name).toList())).toList());
+		shown.sort(Comparator.comparing(skin -> !skin.helmets.contains(helmet.id))); // Those for the worn helmet first.
+		String count = shown.size() + (shown.size() == 1 ? " helmet skin" : " helmet skins") + ". A skin for another helmet puts that helmet on too.";
+		if (fitting && shown.isEmpty()) count = "No skin fits the helmet you wear.";
+		y = kit.small(count, x, y, w) + px(10);
+		int cellH = px(148);
+		return kit.grid(shown.size(), 112, x, y, w, (i, cx, cy, cw) -> {
+			Skin skin = shown.get(i);
+			Rectangle place = new Rectangle(cx, cy, cw, cellH);
+			s.next.add(new Control("~dye-skin:" + skin.id, place, () -> wear(skin)));
+			if (!seen(cy, cellH)) return cy + cellH;
+			Ui ui = s.ui;
+			ui.box(cx, cy, cw, cellH, px(9), s.overContent(place) ? HOVER : SURFACE, skin.id.equals(helmet.skin) ? ACCENT : EDGE);
+			thumb(Arrays.asList(skin.look, null, null, null), 0, cx + (cw - px(66)) / 2, cy + px(6), px(66), px(78));
+			label(skin.name, cx, cy + px(107), cw);
+			String on = data().pieces.get(skin.helmets.contains(helmet.id) ? helmet.id : skin.helmets.getFirst()).name;
+			String text = ui.cut(on, cw - px(12), 11, Weight.REGULAR);
+			ui.text(text, cx + (cw - ui.textWidth(text, 11, Weight.REGULAR)) / 2, cy + px(134), 11, Weight.REGULAR, MUTED);
 			return cy + cellH;
 		});
 	}
