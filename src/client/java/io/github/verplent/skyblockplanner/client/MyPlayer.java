@@ -144,7 +144,9 @@ final class MyPlayer {
 		String profile = who == null ? me.profile : null;
 		PlannerClient.players().load(name, profile, refresh).thenCompose(result -> {
 			if (result.shown() == null) return java.util.concurrent.CompletableFuture.completedFuture(new Object[] {result.error(), null, null});
-			return Inspect.read(result.shown(), PlannerClient.library(), false).thenApply(report -> new Object[] {null, result.shown(), report});
+			return Inspect.read(result.shown(), PlannerClient.library(), false)
+					// Also off the game's thread, which would stand still for it.
+					.thenApply(report -> new Object[] {null, result.shown(), read(result.shown(), report, PlannerClient.data(), PlannerClient.playerData())});
 		}).whenComplete((done, failure) -> Minecraft.getInstance().execute(() -> {
 			if (mine != turn) return;
 			busy = false;
@@ -153,7 +155,6 @@ final class MyPlayer {
 				return;
 			}
 			Players.Shown shown = (Players.Shown) done[1];
-			Inspect.Report report = (Inspect.Report) done[2];
 			Me next = new Me();
 			next.uuid = shown.player().uuid();
 			next.name = shown.player().name();
@@ -161,7 +162,7 @@ final class MyPlayer {
 			next.profile = who == null && me.profile != null && shown.profiles().stream().anyMatch(p -> p.id().equals(me.profile)) ? me.profile : null;
 			me = next;
 			Synced before = synced;
-			synced = read(shown, report, PlannerClient.data(), PlannerClient.playerData());
+			synced = (Synced) done[2];
 			// A museum mark stays known when the item is sold or upgraded later.
 			if (before != null && before.donated != null && synced.uuid.equals(before.uuid) && synced.profileId.equals(before.profileId)) {
 				java.util.Set<String> all = new java.util.TreeSet<>(synced.donated);

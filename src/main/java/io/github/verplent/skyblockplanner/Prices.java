@@ -41,7 +41,8 @@ public final class Prices {
 	private static final long SWEEP_EVERY = 10 * 60_000;
 	private static final long SWEEP_UNSEEN = 60 * 60_000;
 	private static final long BAZAAR_UNSEEN = 60_000;
-	private static final int PARALLEL = 6;
+	/** All auctions are 60 MB to read. More at once would take the processor from the game. */
+	private static final int PARALLEL = 2;
 	private static final List<String> PET_TIERS = List.of("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC");
 
 	/** The best buy order and the best sell offer of a Bazaar product, each null where there is none. */

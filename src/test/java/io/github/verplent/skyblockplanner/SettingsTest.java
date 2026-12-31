@@ -17,10 +17,21 @@ class SettingsTest {
 	@Test
 	void settingsAreStillThereAfterARestart() throws IOException {
 		Path file = folder.resolve("config").resolve("settings.json");
-		new Settings(file).set("pins", new String[] {"Hyperion"});
+		Settings settings = new Settings(file);
+		settings.set("pins", new String[] {"Titanium Drill DR-X655"});
+		settings.set("pins", new String[] {"Hyperion"});
+		settings.flush();
 		assertArrayEquals(new String[] {"Hyperion"}, new Settings(file).get("pins", String[].class));
 		assertNull(new Settings(file).get("pins", Float.class));
 		assertNull(new Settings(file).get("size", Float.class));
+	}
+
+	@Test
+	void settingsAreWrittenByThemselves() throws Exception {
+		Path file = folder.resolve("settings.json");
+		new Settings(file).set("size", 1.5f);
+		for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(50);
+		assertEquals(1.5f, new Settings(file).get("size", Float.class));
 	}
 
 	@Test

@@ -1,7 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
 import io.github.verplent.skyblockplanner.Settings;
-import java.io.IOException;
 
 /** What the user has chosen for the things that the mod shows over the game: on or off, the place and the background. */
 final class Overlays {
@@ -113,10 +112,6 @@ final class Overlays {
 	}
 
 	private void save(String name, Object value) {
-		try {
-			settings.set(name, value);
-		} catch (IOException e) {
-			PlannerApp.LOGGER.error("The settings could not be saved", e);
-		}
+		settings.set(name, value);
 	}
 }

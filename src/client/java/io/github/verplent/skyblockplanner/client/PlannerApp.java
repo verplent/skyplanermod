@@ -72,6 +72,11 @@ public final class PlannerApp {
 	}
 
 	void stop() {
+		try {
+			settings.flush();
+		} catch (IOException e) {
+			LOGGER.error("The settings could not be saved", e);
+		}
 	}
 
 	/** Called every tick. */
@@ -115,11 +120,7 @@ public final class PlannerApp {
 	}
 
 	void save(String name, Object value) {
-		try {
-			settings.set(name, value);
-		} catch (IOException e) {
-			LOGGER.error("The settings could not be saved", e);
-		}
+		settings.set(name, value);
 	}
 
 	/** The size of the planner, as a share of the normal one. */

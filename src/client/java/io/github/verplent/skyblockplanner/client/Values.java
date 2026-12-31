@@ -175,15 +175,24 @@ final class Values {
 	}
 
 	private void addSales(List<Prices.Sale> sales) {
+		Set<String> wanted = wanted();
+		sales = sales.stream().filter(sale -> wanted.contains(sale.id())).toList();
+		if (sales.isEmpty()) return;
 		for (Prices.Sale sale : sales) saved.sales.computeIfAbsent(sale.id(), k -> new ArrayList<>()).add(new double[] {sale.price(), sale.time()});
 		keepSales();
 		save();
 	}
 
-	/** Only the sales of tracked items in the last 7 days, at most 2000 each. */
-	private void keepSales() {
+	/** What Hypixel calls the tracked items. */
+	private Set<String> wanted() {
 		Set<String> wanted = new HashSet<>();
 		for (String id : saved.tracked) wanted.addAll(library.sources(id));
+		return wanted;
+	}
+
+	/** Only the sales of tracked items in the last 7 days, at most 2000 each. */
+	private void keepSales() {
+		Set<String> wanted = wanted();
 		long oldest = System.currentTimeMillis() - SALES_KEPT;
 		saved.sales.keySet().retainAll(wanted);
 		for (var it = saved.sales.entrySet().iterator(); it.hasNext();) {

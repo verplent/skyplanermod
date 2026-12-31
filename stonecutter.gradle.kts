@@ -18,6 +18,7 @@ stonecutter parameters {
 		rename("com.mojang.blaze3d.textures.FilterMode;", "com.mojang.renderpearl.api.textures.FilterMode;")
 		rename("com.mojang.blaze3d.textures.GpuTexture;", "com.mojang.renderpearl.api.textures.GpuTexture;")
 		rename("com.mojang.blaze3d.textures.GpuTextureView;", "com.mojang.renderpearl.api.textures.GpuTextureView;")
+		rename("com.mojang.blaze3d.pipeline.RenderPipeline;", "com.mojang.renderpearl.api.pipeline.RenderPipeline;")
 		rename("InputConstants.Type.KEYSYM", "InputConstants.Type.KEYBOARD")
 		rename("InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), ", "InputConstants.isKeyDown(")
 		rename("Util.getPlatform().openUri(", "Blaze3D.openUri(")

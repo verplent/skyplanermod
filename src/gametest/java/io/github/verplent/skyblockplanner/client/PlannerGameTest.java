@@ -67,6 +67,10 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			check(carried.equals(Map.of("Enchanted Diamond", 64L)), "Counted " + carried);
 			context.getInput().resizeWindow(1920, 1080);
 			loadedByTheLoader();
+			if (System.getenv("SKYBLOCK_PLANNER_FRAMES") != null) {
+				FrameTimes.run(context);
+				return;
+			}
 
 			// Nothing to download or start: the planner is there at once.
 			press(InputConstants.KEY_RSHIFT);
@@ -84,6 +88,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 			int items = context.computeOnClient(client -> PlannerClient.library().find("", "", "").size());
 			check(items > 9000 && screen().results().size() == items, "The library shows " + screen().results().size() + " of " + items + " items");
+			timed("fewShapes", this::fewShapes);
 			timed("mouseIsWhereItLooks", this::mouseIsWhereItLooks);
 			timed("everyPageOpens", this::everyPageOpens);
 			timed("everyItemOpens", this::everyItemOpens);
@@ -110,6 +115,16 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			timed("overlays", this::overlays);
 			timed("openings", this::openings);
 		}
+	}
+
+	/**
+	 * The game compares everything that is drawn with everything else, so what a page costs grows much faster than the
+	 * number of its shapes: with a thousand, the library alone took 5 ms of every frame.
+	 */
+	private void fewShapes() {
+		FrameTimes.Cost library = FrameTimes.measure(context, 5, 5, graphics -> screen().extractRenderState(graphics, 0, 0, 0));
+		check(library.texts() > 100, "The library was not measured: " + library);
+		check(library.elements() < 250, "The library has too many shapes: " + library);
 	}
 
 	/** Runs a part of the test and logs how long it took, to see what makes a run slow. */

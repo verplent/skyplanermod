@@ -66,6 +66,8 @@ You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` ma
 ./gradlew :26.3:runLoaderGameTest
 ```
 
+`SKYBLOCK_PLANNER_FRAMES=1 ./gradlew :26.3:runClientGameTest` measures instead what the overlays and each page of the planner add to a frame (`FrameTimes`). Draw several rectangles or corners as one with `Shapes`, because the game compares every single thing on the screen with all others.
+
 One source tree serves every Minecraft version, through [Stonecutter](https://stonecutter.kikugie.dev). The code in `src` is written for the newest one, 26.3. Where 26.2 needs other code, it is in `//? if >=26.3 {` … `//?} else {` blocks, and the older version's code is a comment. Names that only moved are swapped in `stonecutter.gradle.kts`. `./gradlew "Set active project to 26.2"` turns the comments around, to work on the 26.2 code in the IDE; switch back to 26.3 before committing.
 
 There is one loader for every version. It looks at the version of the game, reads `https://api.github.com/repos/verplent/skyplanermod/releases/latest` (or `releases/tags/actions-build`), and takes `skyblock-planner-mod-<version>-….jar` from it, checked with the SHA-256 that GitHub gives for every file. The loaders from before read `build-….properties` of the release instead, which releases no longer have. They keep the last version they downloaded; from v0.3.54 on, that version replaces them with the new loader (`LoaderSwap`).

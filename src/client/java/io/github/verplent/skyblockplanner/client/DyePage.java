@@ -34,6 +34,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -105,6 +108,8 @@ final class DyePage {
 	/** So many pictures of armor stay in memory, and so many are drawn at most in one frame. */
 	private static final int THUMBS = 400;
 	private static final int THUMBS_A_FRAME = 6;
+
+	private static final ExecutorService PAINTER = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("SkyBlock Planner armor").factory());
 
 	private static Data data;
 	private static int pictures;
@@ -281,6 +286,8 @@ final class DyePage {
 		final DynamicTexture texture;
 		final int width;
 		final int height;
+		boolean drawing;
+		private boolean released;
 
 		Picture(int width, int height) {
 			this.id = Identifier.fromNamespaceAndPath("skyblock-planner", "dye/" + pictures++);
@@ -290,14 +297,21 @@ final class DyePage {
 			Minecraft.getInstance().getTextureManager().register(id, texture);
 		}
 
+		/** Draws on a thread of its own, because that takes longer than a frame may. The old picture stays until then. */
 		void draw(List<Worn> pieces, View view) {
-			int[] colors = DyeModel.draw(pieces, view, width, height);
-			NativeImage image = texture.getPixels();
-			for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) image.setPixel(x, y, colors[y * width + x]);
-			texture.upload();
+			drawing = true;
+			CompletableFuture.supplyAsync(() -> DyeModel.draw(pieces, view, width, height), PAINTER).whenComplete((colors, error) -> Minecraft.getInstance().execute(() -> {
+				drawing = false;
+				if (error != null) PlannerApp.LOGGER.error("The armor could not be drawn", error);
+				if (error != null || released) return;
+				NativeImage image = texture.getPixels();
+				for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) image.setPixel(x, y, colors[y * width + x]);
+				texture.upload();
+			}));
 		}
 
 		void release() {
+			released = true;
 			Minecraft.getInstance().getTextureManager().release(id);
 		}
 	}
@@ -329,7 +343,7 @@ final class DyePage {
 			stageKey = "";
 		}
 		String key = now + "|" + yaw + "|" + pitch;
-		if (!key.equals(stageKey)) {
+		if (!key.equals(stageKey) && !stage.drawing) {
 			stageKey = key;
 			stage.draw(now, new View(yaw, pitch, View.PLAYER.middle(), View.PLAYER.height()));
 		}

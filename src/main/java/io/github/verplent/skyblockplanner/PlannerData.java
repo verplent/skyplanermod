@@ -7,9 +7,13 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** The planner's data. scripts/export-data.js writes the JSON from the desktop planner. */
 public final class PlannerData {
@@ -69,12 +73,17 @@ public final class PlannerData {
 	}
 
 	private final Map<String, Item> items;
+	/** The names of the items that have an id. */
+	private final Map<String, List<String>> names = new HashMap<>();
+	/** The recipes that {@link #recipe} has found. The pinned items ask for the same ones all the time. */
+	private final Map<String, Optional<Recipe>> found = new ConcurrentHashMap<>();
 
 	private PlannerData(ItemFile items) {
 		if (items.format != FORMAT) {
 			throw new JsonParseException("The planner data has another format than this version reads");
 		}
 		this.items = items.items;
+		this.items.forEach((name, item) -> item.ids().forEach(id -> names.computeIfAbsent(id, key -> new ArrayList<>()).add(name)));
 	}
 
 	public static PlannerData load() {
@@ -114,6 +123,10 @@ public final class PlannerData {
 	 * Ingot) or change the item itself are left out, because they would count in circles.
 	 */
 	public Recipe recipe(String name) {
+		return found.computeIfAbsent(name, key -> Optional.ofNullable(findRecipe(key))).orElse(null);
+	}
+
+	private Recipe findRecipe(String name) {
 		Item item = items.get(name);
 		// Every enchantment has this name, so there is no telling which recipe is meant.
 		if (item == null || name.equals("Enchanted Book")) return null;
@@ -134,11 +147,8 @@ public final class PlannerData {
 	/** Turns counts by SkyBlock id into counts by the names that the recipes use. */
 	public Map<String, Long> byName(Map<String, Long> countsById) {
 		Map<String, Long> result = new LinkedHashMap<>();
-		if (countsById.isEmpty()) return result;
-		items.forEach((name, item) -> {
-			long sum = 0;
-			for (String id : item.ids()) sum += countsById.getOrDefault(id, 0L);
-			if (sum > 0) result.put(name, sum);
+		countsById.forEach((id, count) -> {
+			if (count > 0) for (String name : names.getOrDefault(id, List.of())) result.merge(name, count, Long::sum);
 		});
 		return result;
 	}

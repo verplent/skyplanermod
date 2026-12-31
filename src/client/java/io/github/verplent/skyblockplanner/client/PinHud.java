@@ -6,6 +6,7 @@ import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -29,6 +30,9 @@ final class PinHud {
 	private final PlannerApp app;
 	private List<Line> lines = List.of();
 	private long nextUpdate;
+	/** What the lines were made of. */
+	private List<String> pinned;
+	private Map<String, Long> carried;
 
 	PinHud(PlannerData data, PlannerApp app) {
 		this.data = data;
@@ -53,7 +57,7 @@ final class PinHud {
 		long now = System.currentTimeMillis();
 		if (now >= nextUpdate) {
 			nextUpdate = now + 500;
-			lines = update();
+			update();
 		}
 		List<Line> lines = this.lines.isEmpty() && example ? EXAMPLE : this.lines;
 		if (lines.isEmpty()) return null;
@@ -76,10 +80,24 @@ final class PinHud {
 		return place;
 	}
 
-	private List<Line> update() {
-		List<Line> result = new ArrayList<>();
+	/** For the test that measures it. */
+	void recount() {
+		pinned = null;
+		update();
+	}
+
+	private void update() {
 		List<String> names = app.pins().stream().filter(name -> data.recipe(name) != null).toList();
-		for (Materials.Plan plan : Materials.planAll(data, names, Inventory.count(data))) {
+		Map<String, Long> counts = names.isEmpty() ? Map.of() : Inventory.count(data);
+		if (names.equals(pinned) && counts.equals(carried)) return;
+		pinned = names;
+		carried = counts;
+		lines = lines(names, counts);
+	}
+
+	private List<Line> lines(List<String> names, Map<String, Long> counts) {
+		List<Line> result = new ArrayList<>();
+		for (Materials.Plan plan : Materials.planAll(data, names, counts)) {
 			String name = plan.root().name();
 			boolean ready = plan.missing().isEmpty();
 			PlannerData.Item item = data.items().get(name);
