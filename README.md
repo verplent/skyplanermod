@@ -29,7 +29,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **The Nucleus Calculator, Kat pet care and the Museum** are the desktop planner's: the runs a Crystal Nucleus item takes and their chances; what Kat needs to upgrade every pet, with each rarity's stats and effects, which the page of every pet shows too; and every museum donation with its SkyBlock XP, milestones and rewards, ticked off as you donate.
 - **The Overview and the Item value tracker** are the desktop planner's: your skills, pinned recipes, a to-do list and the mayor, minister and election; and live Bazaar and Auction House prices of the items you track, with price alerts that pop up in the game.
 - **The Recipes menu** in the side menu is the desktop planner's: drill parts, gear, tools, every mining pet with what Kat takes for each rarity, and the full projects, sorted by their HOTM tier.
-- **The Dye Planner** is the desktop planner's: put together an outfit, pick a piece, give it any dye or a helmet skin, and drag the model to turn it.
+- **The Dye Planner** is the desktop planner's: every armor piece of the game on a player you can turn, in its real colors and textures, with every dye. Wear and dye whole sets, or pick a slot to mix pieces and dye them one by one.
 - **The search calculates** like the desktop planner's: type `64 * 1.5k` or `2m / 3`, and **Enter** copies the result.
 - **Your player** in the settings is the desktop planner's profile sync: the planner loads your SkyBlock profile every 5 minutes, through the same player service, and then also counts what is in your ender chest, backpacks, vault and sacks, your essence and your pets. Your Forge shows on the Overview. Each sync also fills in your skill, Slayer and dungeon levels, collections, attribute shards and cleared floors on the skill pages, ticks the trails for what you own (gear, accessories, pets at level 100, HOTM perks, collection tiers), and ticks museum donations that the items themselves still mark. Without a saved player it uses the name you play with. **Remove player** turns it off.
 - **Notifications** are the desktop planner's: a pop-up before an event of the calendar starts, 0 to 60 minutes ahead, and when an item in your Forge is done. Turn each event on or off, and the sound. Price alerts follow the same switch. Open them from the settings or the Event calendar.
@@ -76,7 +76,7 @@ The items and recipes come from the desktop planner. After it changed there, run
 node scripts/export-data.js ../skyblock-planner
 ```
 
-Then the item library, with every item's details and icon, and the fonts, which have the letters of all its names (Python with Pillow and fontTools):
+That also takes over the armor, dyes and textures of the dye planner. Then the item library, with every item's details and icon, and the fonts, which have the letters of all its names (Python with Pillow and fontTools):
 
 ```
 node scripts/read-library.js ../skyblock-planner build
