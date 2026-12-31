@@ -120,12 +120,33 @@ server.listen(0, '127.0.0.1', async () => {
   const trailIcons = await page.evaluate(TRAIL_ICONS);
   const nucleus = await page.evaluate(NUCLEUS);
   const pages = await page.evaluate(PAGES);
+  // The Dye Planner's dyes, armor sets, their colors and the helmet skins, from js/planner.js.
+  const dyes = await page.evaluate(() => ({ dyes: dpDyes, sets: dpSets, base: dpBase, skins: dpSkinGroups }));
   const shards = await page.evaluate(() => Object.fromEntries(GUIDES_DB.shards.attributes.map((s) => [s.internalName, s.bazaarName])));
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'trails.json'), JSON.stringify(trails));
   fs.writeFileSync(path.join(out, 'nucleus.json'), JSON.stringify(nucleus));
   fs.writeFileSync(path.join(out, 'pages.json'), JSON.stringify(pages));
   fs.writeFileSync(path.join(out, 'shards.json'), JSON.stringify(shards));
+  fs.writeFileSync(path.join(out, 'dyes.json'), JSON.stringify(dyes));
+  // The Recipes menu, with the parts of the pets and projects in it, which are no game recipes.
+  const recipesNav = await page.evaluate(() =>
+    [...document.getElementById('nav').children].map((details) => {
+      const category = { name: details.querySelector('summary').innerText.replace(/ · \d+$/, ''), groups: [] };
+      let group = null;
+      for (const e of details.children) {
+        if (e.tagName === 'SUMMARY') continue;
+        if (e.classList.contains('group')) category.groups.push((group = { name: e.innerText, items: [] }));
+        else if (e.tagName === 'BUTTON') {
+          if (!group) category.groups.push((group = { name: '', items: [] }));
+          const name = e.dataset.plannerItem;
+          group.items.push({ n: name, t: e.querySelector('.navmeta')?.innerText || '', r: e.querySelector('.navname')?.dataset.rarity || '',
+            m: D[name]?.method || '', x: D[name]?.extra || '', parts: R[name] || null });
+        }
+      }
+      return category;
+    }));
+  fs.writeFileSync(path.join(out, 'recipes-nav.json'), JSON.stringify(recipesNav));
   fs.writeFileSync(path.join(out, 'trails-extra.json'), JSON.stringify(trailsExtra));
   fs.writeFileSync(path.join(out, 'trail-icons.json'), JSON.stringify(trailIcons));
   fs.writeFileSync(path.join(out, 'guides.json'), JSON.stringify(guides));

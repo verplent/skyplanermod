@@ -18,10 +18,28 @@ public final class PlannerData {
 	/**
 	 * @param slots what is in each slot, null for an empty one. Crafting has nine slots.
 	 * @param seconds how long the Forge takes, 0 for crafting
+	 * @param type crafting, forge, or for the pets and projects of the desktop's recipes kat, shop or project
+	 * @param note what the desktop planner says about it, for the pets and projects
 	 */
-	public record Recipe(String type, List<String> slots, List<Integer> counts, int count, int seconds, String requires) {
+	public record Recipe(String type, List<String> slots, List<Integer> counts, int count, int seconds, String requires, String note) {
 		public boolean forge() {
 			return type.equals("forge");
+		}
+
+		/** Whether the recipe is a list of what goes in, like the Forge's, rather than a crafting grid. */
+		public boolean listed() {
+			return !type.equals("crafting");
+		}
+
+		public String label() {
+			return switch (type) {
+				case "forge" -> "Forge";
+				case "kat" -> "Kat upgrade";
+				case "shop" -> "Shop";
+				case "project" -> "Project";
+				case "crafting" -> "Crafting";
+				default -> Character.toUpperCase(type.charAt(0)) + type.substring(1);
+			};
 		}
 
 		/** The items of all slots together. */
@@ -74,6 +92,21 @@ public final class PlannerData {
 
 	public Map<String, Item> items() {
 		return items;
+	}
+
+	/** A group of the desktop's Recipes menu: its entries, each a name and its HotM tier like "T3" or "". */
+	public record MenuGroup(String name, List<List<String>> entries) {
+	}
+
+	public record MenuCategory(String name, List<MenuGroup> groups) {
+	}
+
+	private static List<MenuCategory> recipeMenu;
+
+	/** The desktop planner's Recipes menu. */
+	public static List<MenuCategory> recipeMenu() {
+		if (recipeMenu == null) recipeMenu = List.of(read("recipes.json", MenuCategory[].class));
+		return recipeMenu;
 	}
 
 	/**

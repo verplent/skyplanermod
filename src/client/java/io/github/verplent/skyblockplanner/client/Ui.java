@@ -114,7 +114,7 @@ final class Ui {
 	// ---- Shapes ----
 
 	void fill(int x, int y, int w, int h, int color) {
-		if (!dry && w > 0 && h > 0) graphics.fill(x, y, x + w, y + h, color);
+		if (!dry && w > 0 && h > 0) graphics.fill(x, y, x + w, y + h, Theme.map(color));
 	}
 
 	void round(int x, int y, int w, int h, int radius, int color) {
@@ -136,7 +136,7 @@ final class Ui {
 
 	private void corner(Identifier disc, int x, int y, int u, int v, int r, int size, int color) {
 		if (dry) return;
-		graphics.blit(RenderPipelines.GUI_TEXTURED, disc, x, y, u, v, r, r, r, r, size, size, color);
+		graphics.blit(RenderPipelines.GUI_TEXTURED, disc, x, y, u, v, r, r, r, r, size, size, Theme.map(color));
 	}
 
 	/** A white circle with smooth edges, which the corners take their quarters from. */
@@ -228,7 +228,7 @@ final class Ui {
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(x, bottom - 7 * font.grow);
 		graphics.pose().scale(font.grow);
-		graphics.text(this.font, styled, 0, 0, color, shadow);
+		graphics.text(this.font, styled, 0, 0, Theme.map(color), shadow);
 		graphics.pose().popMatrix();
 		return x + Math.round(this.font.width(styled) * font.grow);
 	}

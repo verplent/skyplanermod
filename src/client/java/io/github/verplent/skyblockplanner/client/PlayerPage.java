@@ -18,6 +18,7 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.properties.PropertyMap;
 import io.github.verplent.skyblockplanner.Library;
+import io.github.verplent.skyblockplanner.Networth;
 import io.github.verplent.skyblockplanner.PlayerData;
 import io.github.verplent.skyblockplanner.client.PlannerScreen.Control;
 import io.github.verplent.skyblockplanner.client.Ui.Weight;
@@ -98,6 +99,13 @@ final class PlayerPage {
 	/** A HOTM tree whose button asks to be clicked again, because all loadouts are in use. */
 	private String armed;
 	private String note;
+	private String tab = "stats";
+	private String storage = "inventory";
+	/** The networth, items and pets of the shown player, once read. */
+	private Inspect.Report report;
+	private Players.Shown reportFor;
+	private Inspect.Slot tip;
+	private Rectangle tipPlace;
 	private static final Map<String, PlayerSkin> SKINS = new ConcurrentHashMap<>();
 	private static final Set<String> ASKED = ConcurrentHashMap.newKeySet();
 
@@ -123,6 +131,14 @@ final class PlayerPage {
 		return loading;
 	}
 
+	Inspect.Report report() {
+		return report;
+	}
+
+	String tab() {
+		return tab;
+	}
+
 	// ---- Loading ----
 
 	/** Shows a player, by name or uuid. profile: the profile's id, or null for the last played one. */
@@ -140,7 +156,21 @@ final class PlayerPage {
 			if (load != loads) return;
 			loading = false;
 			error = result.error();
-			if (result.shown() != null) shown = result.shown();
+			if (result.shown() != null) {
+				shown = result.shown();
+				read(shown);
+			}
+		}));
+	}
+
+	private void read(Players.Shown player) {
+		if (reportFor == player) return;
+		reportFor = player;
+		report = null;
+		Inspect.read(player, s.library).whenComplete((done, error) -> Minecraft.getInstance().execute(() -> {
+			if (reportFor != player) return;
+			if (error != null) PlannerApp.LOGGER.error("Player items", error);
+			report = done != null ? done : new Inspect.Report(null, Map.of(), List.of(), List.of());
 		}));
 	}
 
@@ -251,11 +281,370 @@ final class PlayerPage {
 		}
 		if (shown == null) return y;
 		y = head(x, y, w) + px(16);
-		y = tiles(x, y, w) + px(16);
-		for (Panel panel : List.<Panel>of(this::skills, this::dungeons, this::collections, this::slayers, this::mining, this::more)) {
-			y = panel.draw(x, y, w) + px(16);
+		y = tabs(x, y) + px(16);
+		if (!s.ui.dry) tip = null;
+		y = switch (tab) {
+			case "items" -> itemsTab(x, y, w);
+			case "pets" -> petsTab(x, y, w);
+			default -> statsTab(x, y, w);
+		};
+		if (!s.ui.dry && tip != null && !choicesOpen) {
+			Inspect.Slot shownTip = tip;
+			Rectangle place = tipPlace;
+			s.over = () -> drawTip(shownTip, place);
 		}
-		return y - px(16);
+		return y;
+	}
+
+	private static final String[][] TABS = {{"stats", "Stats"}, {"items", "Items"}, {"pets", "Pets"}};
+
+	private int tabs(int x, int y) {
+		return chips(TABS, tab, "~tab:", id -> tab = id, x, y);
+	}
+
+	/** A row of buttons of which one is pressed, like the desktop planner's tabs. */
+	private int chips(String[][] options, String pressed, String prefix, java.util.function.Consumer<String> choose, int x, int y) {
+		Ui ui = s.ui;
+		int at = x;
+		int h = px(36);
+		for (String[] option : options) {
+			int bw = ui.textWidth(option[1], 14, Weight.MEDIUM) + px(28);
+			Rectangle place = new Rectangle(at, y, bw, h);
+			boolean on = option[0].equals(pressed);
+			ui.box(at, y, bw, h, px(9), s.overContent(place) ? HOVER : SURFACE, on ? ACCENT : EDGE);
+			ui.text(option[1], at + px(14), y + h / 2, 14, Weight.MEDIUM, on ? COUNT : TEXT);
+			s.next.add(new Control(prefix + option[0], place, () -> choose.accept(option[0])));
+			at += bw + px(6);
+		}
+		return y + h;
+	}
+
+	// ---- Stats tab ----
+
+	private int statsTab(int x, int y, int w) {
+		y = tiles(x, y, w) + px(16);
+		List<Panel> left = List.of(this::skills, this::dungeons, this::collections);
+		List<Panel> right = List.of(this::networth, this::slayers, this::mining, this::more);
+		if (w < px(760)) {
+			for (Panel panel : java.util.stream.Stream.concat(left.stream(), right.stream()).toList()) y = panel.draw(x, y, w) + px(16);
+			return y - px(16);
+		}
+		int gap = px(16);
+		int leftW = (w - gap) * 3 / 5;
+		int rightW = w - gap - leftW;
+		int ly = y;
+		for (Panel panel : left) ly = panel.draw(x, ly, leftW) + gap;
+		int ry = y;
+		for (Panel panel : right) ry = panel.draw(x + leftW + gap, ry, rightW) + gap;
+		return Math.max(ly, ry) - gap;
+	}
+
+	private static final Map<String, String> GROUP_NAMES = Map.of("enderchest", "Ender chest", "storage", "Backpacks", "inventory", "Inventory", "museum", "Museum");
+
+	private int networth(int x, int y, int w) {
+		Networth.Profile worth = report == null ? null : report.networth();
+		return panel("Networth", "SkyHelper prices", x, y, w, top -> {
+			Ui ui = s.ui;
+			int left = x + px(20);
+			int inner = w - px(40);
+			if (report == null) return paragraph("Loading prices…", left, top, inner, 12, MUTED);
+			if (worth == null) return paragraph("The prices could not be loaded. Refresh to try again.", left, top, inner, 12, MUTED);
+			record Row(String name, double total, List<Networth.Value> top) {
+			}
+			List<Row> rows = new ArrayList<>();
+			for (Networth.Group group : worth.groups()) if (group.total() > 0) rows.add(new Row(group.name(), group.total(), group.items()));
+			rows.add(new Row("Coins", worth.bank() + worth.purse() + worth.personalBank(), List.of()));
+			rows.sort((a, b) -> Double.compare(b.total(), a.total()));
+			int at = top;
+			for (Row row : rows) {
+				if (row.total() <= 0) continue;
+				String key = "worth:" + row.name();
+				boolean open = openGroups.contains(key);
+				Rectangle head = new Rectangle(left, at, inner, px(36));
+				ui.text((open ? "▾ " : "▸ ") + GROUP_NAMES.getOrDefault(row.name(), words(row.name())), left, at + px(18), 14, Weight.REGULAR,
+						s.overContent(head) ? TITLE : TEXT);
+				String total = shortNumber(row.total());
+				int totalX = left + inner - Math.max(px(68), ui.textWidth(total, 15, Weight.BOLD));
+				ui.text(total, left + inner - ui.textWidth(total, 15, Weight.BOLD), at + px(18), 15, Weight.BOLD, TEXT);
+				String share = String.format(Locale.ROOT, "%.1f%%", row.total() / worth.total() * 100);
+				ui.text(share, totalX - px(10) - ui.textWidth(share, 12, Weight.REGULAR), at + px(19), 12, Weight.REGULAR, MUTED);
+				if (s.overContent(head)) s.tooltip = whole(row.total()) + " coins";
+				s.next.add(new Control("~worth:" + row.name(), head, () -> {
+					if (!openGroups.remove(key)) openGroups.add(key);
+				}));
+				at += px(36);
+				if (open) {
+					List<Networth.Value> items = row.top().subList(0, Math.min(10, row.top().size()));
+					if (items.isEmpty()) {
+						ui.text("Bank and purse", left + px(12), at + px(10), 13, Weight.REGULAR, MUTED);
+						at += px(20);
+					}
+					for (Networth.Value item : items) {
+						String price = shortNumber(item.price());
+						int priceW = ui.textWidth(price, 13, Weight.REGULAR);
+						String name = plain(item.name()) + (item.count() > 1 ? " × " + Library.number(item.count()) : "");
+						ui.text(ui.cut(name, inner - px(24) - priceW, 13, Weight.REGULAR), left + px(12), at + px(10), 13, Weight.REGULAR, MUTED);
+						ui.text(price, left + inner - priceW, at + px(10), 13, Weight.REGULAR, MUTED);
+						at += px(20);
+					}
+					at += px(10);
+				}
+				ui.fill(left, at, inner, Math.max(1, px(1)), EDGE);
+				at += px(1);
+			}
+			return at;
+		});
+	}
+
+	// ---- Items tab ----
+
+	private static final String[][] STORAGE = {{"inventory", "Inventory"}, {"enderChest", "Ender chest"}, {"backpacks", "Backpacks"},
+			{"vault", "Personal vault"}, {"accessories", "Accessories"}, {"wardrobe", "Wardrobe"}, {"quiver", "Quiver"}, {"fishing", "Fishing bag"},
+			{"potions", "Potion bag"}, {"sacks", "Sack of sacks"}};
+
+	private int itemsTab(int x, int y, int w) {
+		if (report == null) {
+			s.ui.text("Reading the items…", x, y + px(9), 12, Weight.REGULAR, MUTED);
+			return y + px(18);
+		}
+		boolean shownItems = report.storage().containsKey("inventory");
+		y = panel("Armor and equipment", null, x, y, w, top -> {
+			if (report.worn().isEmpty()) return paragraph(shown.player().name() + " hides their items in their SkyBlock API settings.", x + px(20), top, w - px(40), 12, MUTED);
+			return boxes(report.worn(), x + px(20), top, w - px(40));
+		}) + px(16);
+		return panel("Storage", null, x, y, w, top -> {
+			int left = x + px(20);
+			int inner = w - px(40);
+			int at = wrapChips(STORAGE, storage, "~storage:", id -> storage = id, left, top, inner) + px(16);
+			List<Inspect.Box> boxes = report.storage().get(storage);
+			String name = java.util.Arrays.stream(STORAGE).filter(option -> option[0].equals(storage)).findFirst().orElseThrow()[1];
+			if (boxes == null) {
+				at = paragraph(shownItems ? shown.player().name() + " has no " + name.toLowerCase(Locale.ROOT) + " on this profile."
+						: shown.player().name() + " hides their items in their SkyBlock API settings.", left, at, inner, 12, MUTED);
+			} else if (boxes.isEmpty()) {
+				at = paragraph("Empty.", left, at, inner, 12, MUTED);
+			} else {
+				at = boxes(boxes, left, at, inner);
+			}
+			return paragraph("Point at an item to see its stats and value. Click it to open its page in the planner.", left, at + px(8), inner, 12, MUTED);
+		});
+	}
+
+	/** Buttons that go on in the next row when there is no room. */
+	private int wrapChips(String[][] options, String pressed, String prefix, java.util.function.Consumer<String> choose, int x, int y, int w) {
+		Ui ui = s.ui;
+		List<String[]> row = new ArrayList<>();
+		int used = 0;
+		for (String[] option : options) {
+			int bw = ui.textWidth(option[1], 14, Weight.MEDIUM) + px(28) + px(6);
+			if (used + bw > w + px(6) && !row.isEmpty()) {
+				y = chips(row.toArray(String[][]::new), pressed, prefix, choose, x, y) + px(6);
+				row.clear();
+				used = 0;
+			}
+			row.add(option);
+			used += bw;
+		}
+		return row.isEmpty() ? y - px(6) : chips(row.toArray(String[][]::new), pressed, prefix, choose, x, y);
+	}
+
+	private static final int SLOT = 44;
+	private static final int SLOT_GAP = 4;
+
+	/** Containers side by side, going on in the next row when there is no room. */
+	private int boxes(List<Inspect.Box> boxes, int x, int y, int w) {
+		Ui ui = s.ui;
+		int at = x;
+		int rowBottom = y;
+		int top = y;
+		for (Inspect.Box box : boxes) {
+			int columns = box.columns();
+			int bw = columns * px(SLOT) + (columns - 1) * px(SLOT_GAP);
+			int rows = Math.max(1, Math.ceilDiv(box.slots().size(), columns));
+			int bh = px(26) + rows * px(SLOT) + (rows - 1) * px(SLOT_GAP);
+			if (at > x && at + bw > x + w) {
+				at = x;
+				top = rowBottom + px(20);
+			}
+			int end = ui.text(box.title(), at, top + px(8), 13, Weight.BOLD, TEXT);
+			double worth = box.worth();
+			String note = worth > 0 ? "Worth " + shortNumber(worth) : box.slots().stream().anyMatch(java.util.Objects::nonNull) ? "" : "Empty";
+			if (!note.isEmpty()) ui.text(note, end + px(10), top + px(9), 12, Weight.REGULAR, MUTED);
+			for (int i = 0; i < box.slots().size(); i++) {
+				int sx = at + i % columns * (px(SLOT) + px(SLOT_GAP));
+				int sy = top + px(26) + i / columns * (px(SLOT) + px(SLOT_GAP));
+				slot(box.slots().get(i), sx, sy, box.title() + ":" + i);
+			}
+			rowBottom = Math.max(rowBottom, top + bh);
+			at += bw + px(20);
+		}
+		return rowBottom;
+	}
+
+	private void slot(Inspect.Slot item, int x, int y, String name) {
+		Ui ui = s.ui;
+		int size = px(SLOT);
+		Rectangle place = new Rectangle(x, y, size, size);
+		if (item == null) {
+			ui.box(x, y, size, size, px(7), 0xFF131315, EDGE);
+			return;
+		}
+		int color = mcColor(item.name());
+		ui.box(x, y, size, size, px(7), s.overContent(place) ? 0xFF1C1C20 : 0xFF131315, color & 0x00FFFFFF | 0x73000000);
+		Library.Entry found = item.id() == null ? null : s.library.get(item.id());
+		int icon = found != null ? found.icon() : iconOf("BOOK", null);
+		ui.icon(icon, x + (size - px(30)) / 2, y + (size - px(30)) / 2, px(30));
+		if (item.count() > 1) {
+			String count = String.valueOf(item.count());
+			ui.text(count, x + size - px(3) - ui.textWidth(count, 12, Weight.MEDIUM), y + size - px(8), 12, Weight.MEDIUM, 0xFFFFFFFF, true);
+		}
+		if (s.overContent(place)) {
+			tip = item;
+			tipPlace = place;
+		}
+		if (found != null) s.next.add(new Control("~slot:" + name, place, () -> s.openEntry(found.id())));
+	}
+
+	// Minecraft's color codes, in the desktop planner's colors.
+	private static final Map<Character, Integer> CODES = Map.ofEntries(Map.entry('0', 0xFFA5A5AD), Map.entry('1', 0xFF8D9BFF), Map.entry('2', 0xFF4FBF6A),
+			Map.entry('3', 0xFF38BFC9), Map.entry('4', 0xFFE0606A), Map.entry('5', 0xFFCB7CF0), Map.entry('6', 0xFFFFB84D), Map.entry('7', 0xFFFFFFFF),
+			Map.entry('8', 0xFFA5A5AD), Map.entry('9', 0xFF8D9BFF), Map.entry('a', 0xFF6FE07A), Map.entry('b', 0xFF6FE3F2), Map.entry('c', 0xFFFF7474),
+			Map.entry('d', 0xFFF58AF0), Map.entry('e', 0xFFF7E463), Map.entry('f', 0xFFFFFFFF));
+	private static final Map<String, Character> TIER_CODES = Map.of("COMMON", 'f', "UNCOMMON", 'a', "RARE", '9', "EPIC", '5', "LEGENDARY", '6', "MYTHIC", 'd',
+			"DIVINE", 'b');
+
+	/** The color of the first color code: the rarity, in a name. */
+	private static int mcColor(String text) {
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("§([0-9a-f])").matcher(text);
+		return m.find() ? CODES.get(m.group(1).charAt(0)) : 0xFFFFFFFF;
+	}
+
+	static String plain(String text) {
+		return text.replaceAll("§.", "").replaceAll("[\\ue000-\\uf8ff]", "");
+	}
+
+	/** Text with Minecraft's color codes. Returns where it ends. */
+	private int colored(String text, int x, int middle, int size) {
+		Ui ui = s.ui;
+		int color = 0xFFFFFFFF;
+		boolean bold = false;
+		int at = x;
+		StringBuilder part = new StringBuilder();
+		for (int i = 0; i <= text.length(); i++) {
+			boolean code = i < text.length() - 1 && text.charAt(i) == '§';
+			if (i == text.length() || code) {
+				if (!part.isEmpty()) {
+					at = ui.text(part.toString().replaceAll("[\\ue000-\\uf8ff]", ""), at, middle, size, bold ? Weight.BOLD : Weight.REGULAR, color);
+					part.setLength(0);
+				}
+				if (code) {
+					char c = Character.toLowerCase(text.charAt(++i));
+					if (CODES.containsKey(c)) {
+						color = CODES.get(c);
+						bold = false;
+					} else if (c == 'l') bold = true;
+					else if (c == 'r') {
+						color = 0xFFFFFFFF;
+						bold = false;
+					}
+				}
+			} else part.append(text.charAt(i));
+		}
+		return at;
+	}
+
+	private int coloredWidth(String text, int size) {
+		boolean[] bold = {false};
+		int w = 0;
+		for (String part : text.split("(?=§.)")) {
+			String shownPart = part;
+			if (part.length() >= 2 && part.charAt(0) == '§') {
+				char c = Character.toLowerCase(part.charAt(1));
+				if (CODES.containsKey(c) || c == 'r') bold[0] = false;
+				else if (c == 'l') bold[0] = true;
+				shownPart = part.substring(2);
+			}
+			w += s.ui.textWidth(shownPart.replaceAll("[\\ue000-\\uf8ff]", ""), size, bold[0] ? Weight.BOLD : Weight.REGULAR);
+		}
+		return w;
+	}
+
+	/** The item's name and lore next to its slot, and its value. */
+	private void drawTip(Inspect.Slot item, Rectangle place) {
+		Ui ui = s.ui;
+		List<String> lines = new ArrayList<>();
+		lines.add(item.name());
+		lines.addAll(item.lore());
+		int line = px(19);
+		int w = 0;
+		for (String text : lines) w = Math.max(w, coloredWidth(text, 13));
+		String value = item.value() != null ? "Value: " + whole(item.value()) + " coins" : null;
+		if (value != null) w = Math.max(w, ui.textWidth(value, 13, Weight.REGULAR));
+		w = Math.min(w + px(24), ui.width - px(16));
+		int maxLines = Math.max(1, (ui.height - px(16) - px(20) - (value != null ? px(32) : 0)) / line);
+		List<String> shownLines = lines.size() > maxLines ? lines.subList(0, maxLines) : lines;
+		int h = px(20) + shownLines.size() * line + (value != null ? px(32) : 0);
+		int right = place.x + place.width + px(10);
+		int x = right + w > ui.width - px(8) ? place.x - w - px(10) : right;
+		x = Math.max(px(8), x);
+		int y = Math.max(px(8), Math.min(place.y, ui.height - h - px(8)));
+		ui.box(x, y, w, h, px(9), 0xF5101012, 0xFF3A3A40);
+		int at = y + px(10);
+		for (String text : shownLines) {
+			colored(text, x + px(12), at + line / 2, 13);
+			at += line;
+		}
+		if (value != null) {
+			ui.fill(x + px(12), at + px(6), w - px(24), Math.max(1, px(1)), EDGE);
+			ui.text(value, x + px(12), at + px(22), 13, Weight.REGULAR, GOLD);
+		}
+	}
+
+	// ---- Pets tab ----
+
+	private int petsTab(int x, int y, int w) {
+		if (report == null) {
+			s.ui.text("Reading the pets…", x, y + px(9), 12, Weight.REGULAR, MUTED);
+			return y + px(18);
+		}
+		List<Inspect.Pet> pets = report.pets();
+		String note = pets.isEmpty() ? null : pets.size() + " · worth " + shortNumber(report.petsWorth());
+		return panel("Pets", note, x, y, w, top -> {
+			int left = x + px(20);
+			int inner = w - px(40);
+			if (pets.isEmpty()) return paragraph("No pets.", left, top, inner, 12, MUTED);
+			return s.kit.grid(pets.size(), 230, left, top, inner, (i, cx, cy, cw) -> pet(pets.get(i), i, cx, cy, cw));
+		});
+	}
+
+	private int pet(Inspect.Pet pet, int index, int x, int y, int w) {
+		Ui ui = s.ui;
+		int h = px(54);
+		Rectangle place = new Rectangle(x, y, w, h);
+		String id = Inspect.petId(pet.type(), pet.tier(), s.library);
+		Library.Entry found = s.library.get(id);
+		ui.box(x, y, w, h, px(9), found != null && s.overContent(place) ? HOVER : SURFACE, EDGE);
+		if (found != null) ui.icon(found.icon(), x + px(12), y + (h - px(32)) / 2, px(32));
+		int textX = x + px(12) + px(32) + px(10);
+		int tagW = pet.active() ? ui.textWidth("Active", 11, Weight.BOLD) + px(14) : 0;
+		int space = x + w - px(12) - textX - (tagW > 0 ? tagW + px(8) : 0);
+		int color = CODES.getOrDefault(TIER_CODES.getOrDefault(pet.tier(), 'f'), 0xFFFFFFFF);
+		ui.text(ui.cut(words(pet.type()), space, 14, Weight.BOLD), textX, y + px(18), 14, Weight.BOLD, color);
+		List<String> details = new ArrayList<>();
+		if (pet.level() != null) details.add("Level " + pet.level());
+		if (pet.held() != null) {
+			Library.Entry held = s.library.get(pet.held());
+			details.add(held != null ? held.n() : words(pet.held().replaceFirst("^PET_ITEM_", "")));
+		}
+		if (pet.value() != null) details.add(shortNumber(pet.value()));
+		ui.text(ui.cut(String.join(" · ", details), space, 12, Weight.REGULAR), textX, y + px(37), 12, Weight.REGULAR, MUTED);
+		if (pet.active()) {
+			int tx = x + w - px(12) - tagW;
+			ui.box(tx, y + h / 2 - px(10), tagW, px(20), px(6), 0xFF2A1C12, 0xFF6A4220);
+			ui.text("Active", tx + px(7), y + h / 2, 11, Weight.BOLD, COUNT);
+		}
+		if (found != null) s.next.add(new Control("~pet:" + index, place, () -> s.openEntry(found.id())));
+		return y + h;
 	}
 
 	private interface Panel {
@@ -372,6 +761,11 @@ final class PlayerPage {
 	private int tiles(int x, int y, int w) {
 		JsonObject member = member();
 		List<String[]> tiles = new ArrayList<>();
+		Networth.Profile worth = report == null ? null : report.networth();
+		if (report == null) tiles.add(new String[] {"Networth", "…", "Loading prices", null});
+		else if (worth != null) tiles.add(new String[] {"Networth", shortNumber(worth.total()),
+				worth.noInventory() ? "Without hidden items" : shortNumber(worth.unsoulbound()) + " unsoulbound", whole(worth.total()) + " coins"});
+		else tiles.add(new String[] {"Networth", "—", "Prices could not be loaded", null});
 		if (shown.bank() != null) {
 			tiles.add(new String[] {"Bank", shortNumber(shown.bank()), shown.members() > 1 ? "Shared by the co-op" : "coins", whole(shown.bank()) + " coins"});
 		} else {

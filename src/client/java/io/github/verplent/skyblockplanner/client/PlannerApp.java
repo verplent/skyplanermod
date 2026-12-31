@@ -56,6 +56,7 @@ public final class PlannerApp {
 		settings = new Settings(folder.resolve("settings.json"));
 		overlays = new Overlays(settings);
 		timer = new Timer(this);
+		Theme.load(this);
 	}
 
 	void start() {

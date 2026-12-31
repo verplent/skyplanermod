@@ -68,7 +68,7 @@ final class ExtraPage {
 	private record Piece(String text, int color) {
 	}
 
-	static final List<String> KEYS = List.of("home", "nucleus", "kat", "museum", "values");
+	static final List<String> KEYS = List.of("home", "nucleus", "kat", "museum", "values", "dye");
 	/** The colors of the game's words, as the desktop shows them. */
 	private static final Map<String, Integer> COLORS = Map.ofEntries(Map.entry("gold", 0xFFFFB84D), Map.entry("green", 0xFF6FE07A), Map.entry("aqua", 0xFF6FE3F2),
 			Map.entry("light_purple", 0xFFF58AF0), Map.entry("yellow", 0xFFF7E463), Map.entry("red", 0xFFFF7474), Map.entry("blue", 0xFF8D9BFF),
@@ -112,6 +112,13 @@ final class ExtraPage {
 		return saved;
 	}
 
+	private DyePage dyePage;
+
+	DyePage dyePage() {
+		if (dyePage == null) dyePage = new DyePage(s, kit);
+		return dyePage;
+	}
+
 	private void save() {
 		s.app.save("extras", saved);
 	}
@@ -126,6 +133,7 @@ final class ExtraPage {
 			case "museum" -> museum(x, y, w);
 			case "values" -> values(x, y, w);
 			case "home" -> home(x, y, w);
+			case "dye" -> dyePage().draw(x, y, w);
 			default -> nucleus(x, y, w);
 		};
 	}
@@ -1056,6 +1064,6 @@ final class ExtraPage {
 	}
 
 	static String label(String key) {
-		return Objects.requireNonNull(new LinkedHashMap<>(Map.of("home", "Overview", "nucleus", "Nucleus Calculator", "kat", "Kat pet care", "museum", "Museum", "values", "Item value tracker")).get(key));
+		return Objects.requireNonNull(new LinkedHashMap<>(Map.of("home", "Overview", "nucleus", "Nucleus Calculator", "kat", "Kat pet care", "museum", "Museum", "values", "Item value tracker", "dye", "Dye Planner")).get(key));
 	}
 }

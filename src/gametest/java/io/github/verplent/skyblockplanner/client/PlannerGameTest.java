@@ -86,6 +86,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			playerInspector();
 			guidePages();
 			trailPages();
+			dyeAndCalculator();
+			recipeMenu();
 			extraPages();
 			scrolling();
 			timerAndPopups();
@@ -235,6 +237,75 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		}
 		clickPlanner("untrack:MITHRIL_ORE");
 		check(!context.computeOnClient(client -> screen().app.values().isTracked("MITHRIL_ORE")), "Mithril is still tracked");
+	}
+
+	private void dyeAndCalculator() {
+		// The Dye Planner: pick a piece, dye it, turn the model.
+		clickPlanner("nav:dye");
+		check(screen().page() == PlannerScreen.Page.EXTRA && "dye".equals(context.computeOnClient(client -> screen().extra())), "The Dye Planner did not open");
+		clickPlanner("select:dye-set");
+		clickPlanner("choice:Fervor Armor");
+		check("Fervor Armor".equals(context.computeOnClient(client -> dyes().parts().get(2).set)), "The armor set was not applied");
+		clickPlanner("dye-slot:1");
+		check(context.computeOnClient(client -> dyes().selected()) == 1, "The chestplate was not selected");
+		reveal("~dye:Aquamarine Dye");
+		clickPlanner("dye:Aquamarine Dye");
+		check("Aquamarine Dye".equals(context.computeOnClient(client -> dyes().parts().get(1).dye)), "The dye was not applied");
+		reveal("~dye-stage");
+		int[] stage = middleOf("dye-stage");
+		double before = context.computeOnClient(client -> dyes().yaw());
+		context.getInput().setCursorPos(stage[0], stage[1]);
+		context.waitTicks(2);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.getInput().setCursorPos(stage[0] + 120, stage[1]);
+		context.waitTicks(2);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check(context.computeOnClient(client -> dyes().yaw()) > before + 20, "Dragging did not turn the model");
+		settle();
+		context.takeScreenshot("dye");
+		reveal("~dye-front");
+		clickPlanner("dye-front");
+		check(context.computeOnClient(client -> dyes().yaw()) == 0, "Front did not turn the model back");
+		reveal("~dye-reset");
+		clickPlanner("dye-reset");
+		check(context.computeOnClient(client -> dyes().parts().stream().allMatch(part -> part.set.equals("Armor of Divan") && part.dye.isEmpty())), "Reset left a change");
+
+		// The calculator in the search.
+		context.runOnClient(client -> screen().setQuery(""));
+		clickPlanner("search");
+		context.getInput().typeChars("64 * 1.5k");
+		context.waitTicks(3);
+		check(Double.valueOf(96_000).equals(context.computeOnClient(client -> screen().calculation())), "The search did not calculate");
+		settle();
+		context.takeScreenshot("calculator");
+		press(InputConstants.KEY_RETURN);
+		check("96000".equals(context.computeOnClient(client -> screen().query())), "Enter did not put the result in the search");
+		check("96000".equals(context.computeOnClient(client -> client.keyboardHandler.getClipboard())), "Enter did not copy the result");
+		context.runOnClient(client -> screen().setQuery(""));
+		check(context.computeOnClient(client -> screen().calculation()) == null, "An empty search still calculates");
+	}
+
+	private void recipeMenu() {
+		clickPlanner("nav:recipes");
+		clickPlanner("nav:recipes:Mining Pets");
+		clickPlanner("nav:recipe:Rock Pet — Rare");
+		check(screen().page() == PlannerScreen.Page.ITEM, "The pet's recipe did not open");
+		check(screen().controlNames().contains("~slot:0"), "The pet's recipe has no parts: " + screen().controlNames());
+		settle();
+		context.takeScreenshot("recipe-pet");
+		clickPlanner("nav:recipes:Planning");
+		clickPlanner("nav:recipe:Ironman Mining Setup");
+		settle();
+		context.takeScreenshot("recipe-project");
+		clickPlanner("nav:recipes:Planning");
+		clickPlanner("nav:recipes:Mining Pets");
+		clickPlanner("nav:recipes");
+	}
+
+	private DyePage dyes() {
+		return screen().extraPage.dyePage();
 	}
 
 	private void trailPages() {
@@ -524,12 +595,25 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				 "collection":{"WHEAT":5000,"COBBLESTONE":70000},
 				 "fairy_soul":{"total_collected":200},
 				 "accessory_bag_storage":{"highest_magical_power":850,"selected_power":"silky"},
-				 "player_stats":{"kills":{"total":12345},"highest_critical_damage":2500000.5}}""";
+				 "player_stats":{"kills":{"total":12345},"highest_critical_damage":2500000.5},
+				 "inventory":{"inv_contents":{"type":0,"data":"%3$s"},"inv_armor":{"type":0,"data":"%4$s"}},
+				 "pets_data":{"pets":[{"type":"ENDERMAN","tier":"LEGENDARY","exp":0,"active":true,"heldItem":null,"candyUsed":0},
+				  {"type":"BEE","tier":"RARE","exp":5000,"active":false}]}}""";
 		return """
 				{"success":true,"profiles":[
 				 {"profile_id":"p1","cute_name":"Apple","selected":true,"banking":{"balance":1234567},"members":{"%1$s":%2$s}},
-				 {"profile_id":"p2","cute_name":"Banana","selected":false,"game_mode":"ironman","members":{"%1$s":%2$s}}]}""".formatted(PLAYER, member);
+				 {"profile_id":"p2","cute_name":"Banana","selected":false,"game_mode":"ironman","members":{"%1$s":%2$s}}]}""".formatted(PLAYER, member.formatted(null, null, INVENTORY, ARMOR));
 	}
+
+	// An Aspect of the End with 10 potato books in the hotbar and 64 Enchanted Diamonds, as Hypixel packs them.
+	private static final String INVENTORY = "H4sIAAAAAAAC/33OsU7DMBQF0OemiNQDFNQP8MDGUiYEE1Zs1ErUQWkQo2US00Rq4ih5leCL8h/5MhyhDgz0jk/3XR0KMANSUgC4mcCkzMmCwFnkDjUSCgGaHYXzvOyavfkOYapMZWEx9A+8a2yGzH0yLCyTdT6D6YtrbeiHArge+nthKrOzj2zos9u75dLf5/5v6PcJTyTbvseJAAqX8gtbwxHb8uOAtgtHA1zx7auMUh0/63QltVQigHnhUDcODTqdjT6/OLKP+dWHR/3TCb2RdVaYGm3ORGkq90dP4MI3vPNNRfFmE6v/lVJFK65SKbRYc98UcDI/LE88hGwBAAA=";
+	// A Diamond Helmet, boots first.
+	private static final String ARMOR = "H4sIAAAAAAAC/y2NTQrCMBgFX2rFNAtFvEBP4b40gQr92biXSKME0kbSr6An6j16MiO4mNUb3gggA7MCQBpJkNienRm2pZ9HYgIb0k+BXW+nl9MfjrTVg8FxXR7S6sGPfV4ZNxjKkNY+GB5PGE5xXhdXdk3TtXml6kZdIXBQbwq6IAr2PpOZ+K+GvbwUUZO3vwfgC+JRRhWWAAAA";
+	private static final String PRICES = """
+			{"ASPECT_OF_THE_END":250000,"HOT_POTATO_BOOK":80000,"ENCHANTED_DIAMOND":1500,"ESSENCE_DIAMOND":10,
+			 "LVL_1_LEGENDARY_ENDERMAN":1000000,"LVL_100_LEGENDARY_ENDERMAN":30000000}""";
+	/** Purse, bank and personal bank, the sword, the diamonds, the essence and the Enderman pet at level 1. */
+	private static final double NETWORTH = 5_000_000 + 1_234_567 + 2_500_000 + 250_000 + 10 * 80_000 + 64 * 1500 + 500 * 10 + 1_000_000;
 
 	private static CompletableFuture<Players.Answer> fakeWeb(String address) {
 		Players.Answer answer;
@@ -537,6 +621,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		else if (address.contains("sessionserver") && address.contains(PLAYER)) {
 			answer = new Players.Answer(200, "{\"id\":\"" + PLAYER + "\",\"name\":\"TestMiner\",\"properties\":[]}");
 		} else if (address.endsWith("/get/" + PLAYER)) answer = new Players.Answer(200, profiles());
+		else if (address.endsWith("pricesV2.json")) answer = new Players.Answer(200, PRICES);
+		else if (address.endsWith("/skyblock/items")) answer = new Players.Answer(200, "{\"success\":true,\"items\":[]}");
 		else answer = new Players.Answer(404, "");
 		return CompletableFuture.completedFuture(answer);
 	}
@@ -555,8 +641,39 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			Players.Shown shown = context.computeOnClient(client -> screen().players.shown());
 			check(shown.player().name().equals("TestMiner") && shown.profile().name().equals("Apple"), "Wrong player or profile");
 			check(shown.trees().size() == 2, "The empty HOTM tree should be left out: " + shown.trees());
+			waitFor("the networth", 20, client -> screen().players.report() != null);
+			Inspect.Report report = context.computeOnClient(client -> screen().players.report());
+			check(report.networth() != null, "No networth");
+			check(Math.abs(report.networth().total() - NETWORTH) < 0.01, "Wrong networth: " + report.networth().total() + " instead of " + NETWORTH);
+			check(report.pets().size() == 2 && report.pets().getFirst().active(), "The active pet should come first: " + report.pets());
+			List<Inspect.Slot> slots = report.storage().get("inventory").getFirst().slots();
+			check(slots.size() == 36 && slots.get(27) != null && "ASPECT_OF_THE_END".equals(slots.get(27).id()), "The hotbar should come last: " + slots);
+			check(report.worn().getFirst().slots().getFirst() != null, "The helmet should come first");
 			settle();
 			context.takeScreenshot("player");
+			reveal("~worth:inventory");
+			clickPlanner("worth:inventory");
+			settle();
+			context.takeScreenshot("player-networth");
+			// The items and the pets.
+			reveal("~tab:items");
+			clickPlanner("tab:items");
+			check("items".equals(context.computeOnClient(client -> screen().players.tab())), "The Items tab did not open");
+			reveal("~slot:Inventory:27");
+			int[] sword = middleOf("slot:Inventory:27");
+			context.getInput().setCursorPos(sword[0], sword[1]);
+			settle();
+			context.takeScreenshot("player-items");
+			clickPlanner("storage:enderChest");
+			settle();
+			reveal("~tab:pets");
+			clickPlanner("tab:pets");
+			settle();
+			context.takeScreenshot("player-pets");
+			clickPlanner("pet:0");
+			check(screen().page() == PlannerScreen.Page.DETAIL, "The pet did not open its page: " + screen().page());
+			clickPlanner("nav:player");
+			clickPlanner("tab:stats");
 			reveal("~player-mark");
 			clickPlanner("player-mark");
 			String marks = context.computeOnClient(client -> new Gson().toJson(app().settings().get("players", Object.class)));
@@ -833,6 +950,24 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	/** In the settings of the planner. */
 	private void choosesTheKey() {
 		clickPlanner("nav:settings");
+		// The themes of the desktop planner.
+		clickPlanner("theme:burgundy");
+		check(Theme.look().theme.equals("burgundy"), "Burgundy was not chosen");
+		check(Theme.map(PlannerScreen.ACCENT) == 0xFF580823, "Burgundy did not change the accent");
+		settle();
+		context.takeScreenshot("theme-burgundy");
+		clickPlanner("theme:glass");
+		check(Theme.look().theme.equals("glass"), "Glass was not chosen");
+		int clear = Theme.look().opacity;
+		clickPlanner("glass-");
+		check(Theme.look().opacity == Math.max(5, clear - 5), "The glass did not get clearer");
+		clickPlanner("glass-hue:300");
+		check(Theme.look().hue == 300, "The glass color was not chosen");
+		settle();
+		context.takeScreenshot("theme-glass");
+		check(app().settings().get("theme", Theme.Look.class).hue == 300, "The theme was not saved");
+		clickPlanner("theme:ember");
+		check(Theme.map(PlannerScreen.ACCENT) == PlannerScreen.ACCENT, "Ember did not come back");
 		clickPlanner("channel");
 		check(app().actionsBuilds(), "The switch for Actions builds did not turn on");
 		clickPlanner("channel");

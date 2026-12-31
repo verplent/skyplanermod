@@ -116,6 +116,7 @@ trails['meta'] = {name: meta for name, meta in trails['meta'].items() if meta}
 nucleus = json.loads((read / 'nucleus.json').read_text('utf-8'))
 nucleus['icons'] = {name: icon(source) for name, source in nucleus['icons'].items() if source}
 (data / 'nucleus.json').write_text(json.dumps(nucleus, ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
+(data / 'dyes.json').write_text(json.dumps(json.loads((read / 'dyes.json').read_text('utf-8')), ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
 (data / 'pages.json').write_text(json.dumps(json.loads((read / 'pages.json').read_text('utf-8')), ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
 lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in entries]
 other_lines = [json.dumps(item, ensure_ascii=False, separators=(',', ':')) for item in others]
@@ -190,3 +191,39 @@ guides.update(json.loads((read / 'guides-extra.json').read_text('utf-8')))
 for key in ('skills', 'tables', 'cols', 'rift'):
     guides[key] = clean(guides[key])
 (data / 'guides.json').write_text(json.dumps(guides, ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
+
+
+# The Recipes menu of the side menu. Its Kat upgrades and projects are no game recipes, so export-data.js does not
+# write them: they go into items.json here, as recipes of the types kat, shop and project.
+nav = json.loads((read / 'recipes-nav.json').read_text('utf-8'))
+items_file = json.loads((data / 'items.json').read_text('utf-8'))
+items = items_file['items']
+icons = json.loads((data / 'library.json').read_text('utf-8'))['nav']
+menu = []
+for category in nav:
+    groups = []
+    for group in category['groups']:
+        entries = []
+        for e in group['items']:
+            entries.append([e['n'], e['t']])
+            if e['n'] in items:
+                continue
+            parts = e['parts'] or []
+            items[e['n']] = {
+                'ids': [],
+                'tier': (e['r'] or 'Common').upper(),
+                'recipes': [{'type': {'Kat': 'kat', 'Shop': 'shop'}.get(e['m'], 'project'), 'slots': [p[0] for p in parts],
+                             'counts': [p[1] for p in parts], 'count': 1, 'seconds': 0, 'note': e['x'] or None}],
+                'icon': icons.get(e['n'] + e['t'], icons.get(e['n'], -1)),
+            }
+        groups.append({'name': group['name'], 'entries': entries})
+    menu.append({'name': category['name'], 'groups': groups})
+
+
+def compact(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+(data / 'items.json').write_text('{"format":' + str(items_file['format']) + ',"items":{\n'
+                                 + ',\n'.join(compact(k) + ':' + compact(v) for k, v in items.items()) + '\n}}\n', 'utf-8')
+(data / 'recipes.json').write_text(compact(menu), 'utf-8')
