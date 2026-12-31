@@ -1,9 +1,10 @@
 package io.github.verplent.skyblockplanner.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import io.github.verplent.skyblockplanner.PlannerData;
 import java.awt.Rectangle;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,11 +12,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import org.joml.Matrix3x2f;
 
 /**
  * Draws in the look of the desktop planner. It works in pixels of the window and not in the game's GUI scale, so that
@@ -48,9 +50,42 @@ final class Ui {
 	/** The pixel sizes of the fonts that scripts/make-fonts.py makes. */
 	private static final int[] FONT_SIZES = {9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 22, 24, 26, 28, 30, 32, 40, 42, 56};
 
-	private static final Map<Integer, Identifier> DISCS = new HashMap<>();
-	private static final Map<String, Style> FONTS = new HashMap<>();
+	/** So many texts of one font, and so many broken into lines, are remembered before starting over. */
+	private static final int REMEMBERED = 4096;
+
 	private static int iconHeight;
+
+	/** A text as the game draws it, and its width before it grows. */
+	private record Written(FormattedCharSequence text, int width) {
+	}
+
+	/** A text to fit into a space. The size is that of the letters on the screen. */
+	private record Fit(String text, int space, int size, Weight weight) {
+	}
+
+	/** One of the planner's fonts, and the texts that were written with it. Measuring a text goes through all of its letters. */
+	private static final class Face {
+		final Style style;
+		final Map<String, Written> written = new HashMap<>();
+
+		Face(String name) {
+			style = Style.EMPTY.withFont(new FontDescription.Resource(id(name)));
+		}
+
+		Written write(String text, Font font) {
+			Written known = written.get(text);
+			if (known != null) return known;
+			FormattedCharSequence sequence = Component.literal(text).withStyle(style).getVisualOrderText();
+			if (written.size() >= REMEMBERED) written.clear();
+			Written made = new Written(sequence, font.width(sequence));
+			written.put(text, made);
+			return made;
+		}
+	}
+
+	private static final Map<String, Face> FACES = new HashMap<>();
+	private static final Map<Fit, List<String>> WRAPPED = new HashMap<>();
+	private static final Map<Fit, String> SHORTENED = new HashMap<>();
 
 	/** While on, nothing is drawn: the planner measures how high a card gets before it draws its background. */
 	boolean dry;
@@ -59,6 +94,13 @@ final class Ui {
 	private final float scale;
 	final int width;
 	final int height;
+	/** The fonts of this window by weight and size, see {@link #sized}. */
+	private final Sized[][] sizes = new Sized[Weight.values().length][64];
+	private Matrix3x2f pose;
+	/** The lines of pixels that are not cut off right now. */
+	private int clipTop = Integer.MIN_VALUE;
+	private int clipBottom = Integer.MAX_VALUE;
+	private final Deque<int[]> clips = new ArrayDeque<>();
 
 	/** Everything between this and {@link #end} is in pixels of the window. */
 	Ui(GuiGraphicsExtractor graphics) {
@@ -68,6 +110,7 @@ final class Ui {
 		this.width = client.getWindow().getWidth();
 		this.height = client.getWindow().getHeight();
 		this.scale = scaleFor(height);
+		Shapes.begin();
 		graphics.pose().pushMatrix();
 		graphics.pose().scale(1f / client.getWindow().getGuiScale());
 	}
@@ -85,7 +128,15 @@ final class Ui {
 		return new Ui(Minecraft.getInstance());
 	}
 
+	/** Forgets how wide texts are, because a resource pack may have changed the fonts. */
+	static void forget() {
+		FACES.clear();
+		WRAPPED.clear();
+		SHORTENED.clear();
+	}
+
 	void end() {
+		Shapes.end();
 		graphics.pose().popMatrix();
 	}
 
@@ -114,59 +165,40 @@ final class Ui {
 	// ---- Shapes ----
 
 	void fill(int x, int y, int w, int h, int color) {
-		if (!dry && w > 0 && h > 0) graphics.fill(x, y, x + w, y + h, Theme.map(color));
+		if (!dry && w > 0 && h > 0 && inSight(y, h)) draw(new Shapes().fill(x, y, w, h, Theme.map(color)));
 	}
 
 	void round(int x, int y, int w, int h, int radius, int color) {
-		int r = Math.min(radius, Math.min(w, h) / 2);
-		if (r <= 0) {
-			fill(x, y, w, h, color);
-			return;
-		}
-		Identifier disc = DISCS.computeIfAbsent(r, Ui::disc);
-		int size = 2 * r;
-		corner(disc, x, y, 0, 0, r, size, color);
-		corner(disc, x + w - r, y, r, 0, r, size, color);
-		corner(disc, x, y + h - r, 0, r, r, size, color);
-		corner(disc, x + w - r, y + h - r, r, r, r, size, color);
-		fill(x + r, y, w - size, r, color);
-		fill(x, y + r, w, h - size, color);
-		fill(x + r, y + h - r, w - size, r, color);
-	}
-
-	private void corner(Identifier disc, int x, int y, int u, int v, int r, int size, int color) {
-		if (dry) return;
-		graphics.blit(RenderPipelines.GUI_TEXTURED, disc, x, y, u, v, r, r, r, r, size, size, Theme.map(color));
-	}
-
-	/** A white circle with smooth edges, which the corners take their quarters from. */
-	private static Identifier disc(int radius) {
-		int size = 2 * radius;
-		NativeImage image = new NativeImage(size, size, true);
-		for (int y = 0; y < size; y++) {
-			for (int x = 0; x < size; x++) {
-				double distance = Math.hypot(x + 0.5 - radius, y + 0.5 - radius);
-				int alpha = (int) Math.round(255 * Math.clamp(radius - distance + 0.5, 0, 1));
-				image.setPixel(x, y, alpha << 24 | 0xFFFFFF);
-			}
-		}
-		Identifier id = id("disc/" + radius);
-		Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
-		return id;
+		if (!dry && inSight(y, h)) draw(new Shapes().round(x, y, w, h, radius, Theme.map(color)));
 	}
 
 	void box(int x, int y, int w, int h, int radius, int color, int edge) {
+		if (dry || !inSight(y, h)) return;
 		int line = Math.max(1, (int) scale);
-		round(x, y, w, h, radius, edge);
-		round(x + line, y + line, w - 2 * line, h - 2 * line, radius - line, color);
+		draw(new Shapes().round(x, y, w, h, radius, Theme.map(edge)).round(x + line, y + line, w - 2 * line, h - 2 * line, radius - line, Theme.map(color)));
 	}
 
 	void outline(Rectangle place, int color) {
+		if (dry) return;
 		int line = Math.max(1, (int) scale);
-		fill(place.x, place.y, place.width, line, color);
-		fill(place.x, place.y + place.height - line, place.width, line, color);
-		fill(place.x, place.y + line, line, place.height - 2 * line, color);
-		fill(place.x + place.width - line, place.y + line, line, place.height - 2 * line, color);
+		int mapped = Theme.map(color);
+		draw(new Shapes().fill(place.x, place.y, place.width, line, mapped)
+				.fill(place.x, place.y + place.height - line, place.width, line, mapped)
+				.fill(place.x, place.y + line, line, place.height - 2 * line, mapped)
+				.fill(place.x + place.width - line, place.y + line, line, place.height - 2 * line, mapped));
+	}
+
+	/** Draws many rectangles or corners as one, in colors that {@link Theme#map} has already changed. */
+	void draw(Shapes shapes) {
+		if (dry) return;
+		if (pose == null || !pose.equals(graphics.pose())) pose = new Matrix3x2f(graphics.pose());
+		Shapes placed = shapes.place(pose, graphics.scissorStack.peek());
+		if (placed != null) graphics.guiRenderState.addGuiElement(placed);
+	}
+
+	/** Whether any of these lines of pixels can be seen. Most of a long page is above or below what is shown. */
+	private boolean inSight(int y, int h) {
+		return y < clipBottom && y + h > clipTop;
 	}
 
 	void progress(int x, int y, int w, double share) {
@@ -178,11 +210,18 @@ final class Ui {
 	// ---- Text ----
 
 	/** A font of the size, and how much it has to grow or shrink for sizes that have no font of their own. */
-	private record Sized(Style style, float grow) {
+	private record Sized(Face face, float grow) {
 	}
 
 	private Sized sized(int size, Weight weight) {
-		int wanted = Math.max(1, Math.round(size * scale));
+		Sized[] known = sizes[weight.ordinal()];
+		if (size >= known.length) return size(size, weight);
+		if (known[size] == null) known[size] = size(size, weight);
+		return known[size];
+	}
+
+	private Sized size(int size, Weight weight) {
+		int wanted = letters(size);
 		int file = FONT_SIZES[FONT_SIZES.length - 1];
 		for (int available : FONT_SIZES) {
 			if (available >= wanted) {
@@ -190,14 +229,17 @@ final class Ui {
 				break;
 			}
 		}
-		String name = weight.file + "_" + file;
-		Style style = FONTS.computeIfAbsent(name, key -> Style.EMPTY.withFont(new FontDescription.Resource(id(key))));
-		return new Sized(style, (float) wanted / file);
+		return new Sized(FACES.computeIfAbsent(weight.file + "_" + file, Face::new), (float) wanted / file);
+	}
+
+	/** The size of the letters on the screen. */
+	private int letters(int size) {
+		return Math.max(1, Math.round(size * scale));
 	}
 
 	int textWidth(String text, int size, Weight weight) {
 		Sized font = sized(size, weight);
-		return Math.round(this.font.width(Component.literal(text).withStyle(font.style)) * font.grow);
+		return Math.round(font.face.write(text, this.font).width * font.grow);
 	}
 
 	int textWidth(String text, int size, boolean bold) {
@@ -220,39 +262,63 @@ final class Ui {
 
 	int text(String text, int x, int middle, int size, Weight weight, int color, boolean shadow) {
 		Sized font = sized(size, weight);
-		Component styled = Component.literal(text).withStyle(font.style);
-		if (dry) return x + Math.round(this.font.width(styled) * font.grow);
+		Written written = font.face.write(text, this.font);
+		int end = x + Math.round(written.width * font.grow);
+		int room = letters(size);
+		if (dry || !inSight(middle - room, 2 * room)) return end;
 		// The capital letters of Noto Sans are 0.714 of its size high. The game puts the bottom of the letters 7 below
 		// the given height, whatever the size of the font.
 		float bottom = middle + size * scale * 0.357f;
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(x, bottom - 7 * font.grow);
 		graphics.pose().scale(font.grow);
-		graphics.text(this.font, styled, 0, 0, Theme.map(color), shadow);
+		graphics.text(this.font, written.text, 0, 0, Theme.map(color), shadow);
 		graphics.pose().popMatrix();
-		return x + Math.round(this.font.width(styled) * font.grow);
+		return end;
 	}
 
 	/** Shortens the text with an ellipsis when it is too wide. */
 	String cut(String text, int space, int size, Weight weight) {
 		if (textWidth(text, size, weight) <= space) return text;
+		Fit fit = new Fit(text, space, letters(size), weight);
+		String known = SHORTENED.get(fit);
+		if (known != null) return known;
 		int length = text.length();
-		while (length > 1 && textWidth(text.substring(0, length).stripTrailing() + "…", size, weight) > space) length--;
-		return text.substring(0, length).stripTrailing() + "…";
+		while (length > 1 && measured(text.substring(0, length).stripTrailing() + "…", size, weight) > space) length--;
+		String shortened = text.substring(0, length).stripTrailing() + "…";
+		if (SHORTENED.size() >= REMEMBERED) SHORTENED.clear();
+		SHORTENED.put(fit, shortened);
+		return shortened;
 	}
 
 	String cut(String text, int space, int size, boolean bold) {
 		return cut(text, space, size, bold ? Weight.MEDIUM : Weight.REGULAR);
 	}
 
-	/** Breaks the text into lines that fit. */
+	/** The width of a text that is only tried, so it is not worth remembering. */
+	private int measured(String text, int size, Weight weight) {
+		Sized font = sized(size, weight);
+		return Math.round(this.font.width(Component.literal(text).withStyle(font.face.style)) * font.grow);
+	}
+
+	/** Breaks the text into lines that fit. The list cannot be changed. */
 	List<String> wrap(String text, int space, int size, Weight weight) {
+		Fit fit = new Fit(text, space, letters(size), weight);
+		List<String> known = WRAPPED.get(fit);
+		if (known != null) return known;
+		List<String> lines = List.copyOf(breakUp(text, space, size, weight));
+		if (WRAPPED.size() >= REMEMBERED) WRAPPED.clear();
+		WRAPPED.put(fit, lines);
+		return lines;
+	}
+
+	private List<String> breakUp(String text, int space, int size, Weight weight) {
 		List<String> lines = new ArrayList<>();
 		for (String paragraph : text.split("\n")) {
 			StringBuilder line = new StringBuilder();
 			for (String word : paragraph.split(" ")) {
 				String longer = line.isEmpty() ? word : line + " " + word;
-				if (!line.isEmpty() && textWidth(longer, size, weight) > space) {
+				if (!line.isEmpty() && measured(longer, size, weight) > space) {
 					lines.add(line.toString());
 					line = new StringBuilder(word);
 				} else {
@@ -282,11 +348,19 @@ final class Ui {
 	}
 
 	void scissor(int x, int y, int w, int h) {
-		if (!dry) graphics.enableScissor(x, y, x + w, y + h);
+		if (dry) return;
+		graphics.enableScissor(x, y, x + w, y + h);
+		clips.push(new int[] {clipTop, clipBottom});
+		clipTop = Math.max(clipTop, y);
+		clipBottom = Math.min(clipBottom, y + h);
 	}
 
 	void endScissor() {
-		if (!dry) graphics.disableScissor();
+		if (dry) return;
+		graphics.disableScissor();
+		int[] before = clips.pop();
+		clipTop = before[0];
+		clipBottom = before[1];
 	}
 
 	/** The colors of the rarities in the desktop's library. */
@@ -320,7 +394,7 @@ final class Ui {
 
 	/** A picture of its own texture, in its own size. */
 	void picture(Identifier texture, int x, int y, int w, int h) {
-		if (!dry) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, w, h, w, h, w, h, -1);
+		if (!dry && inSight(y, h)) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, w, h, w, h, w, h, -1);
 	}
 
 	/** The icon of an item of the recipes. */
@@ -331,7 +405,7 @@ final class Ui {
 
 	/** The icon at this place of textures/icons.png. */
 	void icon(int index, int x, int y, int size) {
-		if (dry || index < 0) return;
+		if (dry || index < 0 || !inSight(y, size)) return;
 		if (iconHeight == 0) {
 			int count = 0;
 			for (PlannerData.Item item : PlannerClient.data().items().values()) count = Math.max(count, item.icon() + 1);

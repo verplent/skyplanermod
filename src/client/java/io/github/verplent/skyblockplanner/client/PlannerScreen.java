@@ -179,6 +179,7 @@ public final class PlannerScreen extends Screen {
 
 	PlannerScreen(PlannerApp app) {
 		super(Component.literal("SkyBlock Planner"));
+		Ui.forget();
 		this.app = app;
 		this.data = PlannerClient.data();
 		this.library = PlannerClient.library();
@@ -240,6 +241,10 @@ public final class PlannerScreen extends Screen {
 			if (control.name.equals(name) || control.name.equals("~" + name)) return new int[] {(int) control.place.getCenterX(), (int) control.place.getCenterY()};
 		}
 		return null;
+	}
+
+	void showMore(int entries) {
+		limit = entries;
 	}
 
 	double scrolled() {
@@ -723,27 +728,29 @@ public final class PlannerScreen extends Screen {
 
 	/** ← or →, drawn with lines like the desktop's icons. */
 	private void arrow(Rectangle place, boolean left, boolean enabled) {
-		int color = enabled ? TEXT : 0xFF5A5A60;
+		int color = Theme.map(enabled ? TEXT : 0xFF5A5A60);
 		int cx = (int) place.getCenterX();
 		int cy = (int) place.getCenterY();
 		int half = ui.px(7);
 		int thick = Math.max(2, ui.px(2));
-		ui.fill(cx - half, cy - thick / 2, 2 * half, thick, color);
+		Shapes shapes = new Shapes().fill(cx - half, cy - thick / 2, 2 * half, thick, color);
 		for (int i = 0; i <= ui.px(6); i++) {
 			int tipX = left ? cx - half + i : cx + half - i - thick;
-			ui.fill(tipX, cy - i - thick / 2, thick, thick, color);
-			ui.fill(tipX, cy + i - thick / 2, thick, thick, color);
+			shapes.fill(tipX, cy - i - thick / 2, thick, thick, color).fill(tipX, cy + i - thick / 2, thick, thick, color);
 		}
+		ui.draw(shapes);
 	}
 
 	private void cross(Rectangle place) {
 		int cx = (int) place.getCenterX();
 		int cy = (int) place.getCenterY();
 		int thick = Math.max(2, ui.px(2));
+		int color = Theme.map(TEXT);
+		Shapes shapes = new Shapes();
 		for (int i = -ui.px(6); i <= ui.px(6); i++) {
-			ui.fill(cx + i - thick / 2, cy + i - thick / 2, thick, thick, TEXT);
-			ui.fill(cx + i - thick / 2, cy - i - thick / 2, thick, thick, TEXT);
+			shapes.fill(cx + i - thick / 2, cy + i - thick / 2, thick, thick, color).fill(cx + i - thick / 2, cy - i - thick / 2, thick, thick, color);
 		}
+		ui.draw(shapes);
 	}
 
 	/** The desktop's settings icon: three sliders. */
@@ -768,7 +775,9 @@ public final class PlannerScreen extends Screen {
 		int thick = Math.max(1, ui.px(2));
 		ui.round(cx - r, cy - r - ui.px(1), 2 * r, 2 * r, r, MUTED);
 		ui.round(cx - r + thick, cy - r - ui.px(1) + thick, 2 * r - 2 * thick, 2 * r - 2 * thick, r - thick, SURFACE);
-		for (int i = 0; i < ui.px(5); i++) ui.fill(cx + r - ui.px(2) + i, cy + r - ui.px(3) + i, thick, thick, MUTED);
+		Shapes handle = new Shapes();
+		for (int i = 0; i < ui.px(5); i++) handle.fill(cx + r - ui.px(2) + i, cy + r - ui.px(3) + i, thick, thick, Theme.map(MUTED));
+		ui.draw(handle);
 	}
 
 	// ---- Pieces of pages ----
