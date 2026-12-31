@@ -10,9 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 
 /**
@@ -261,8 +259,6 @@ final class Values {
 			Library.Entry entry = library.get(id);
 			String name = entry == null ? id : entry.n();
 			String text = PRICES.get(alert.price) + " is " + Prices.coins(now);
-			// A toast of the game, so that it shows also while the planner and its notes are closed.
-			SystemToast.add(Minecraft.getInstance().gui.toastManager(), new SystemToast.SystemToastId(8000L), Component.literal(name), Component.literal(text));
 			app.note(name, text);
 			if (app.notifications().sound()) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.5f));
 		}

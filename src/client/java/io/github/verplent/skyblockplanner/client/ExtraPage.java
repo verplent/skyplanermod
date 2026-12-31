@@ -1045,7 +1045,7 @@ final class ExtraPage {
 			at = kit.check("notify:sound", n.sound(), "Sound", null, in, at, iw, () -> n.change(() -> n.saved().sound = !n.saved().sound)) + px(10);
 			kit.smallButton("~notify-test", "Show a test notification", in, at, false, n::test);
 			at += px(36) + px(10);
-			return kit.small("They show over the game as pop-ups and as the game's own messages, also while the planner is closed. Mayor events need the current election, which the planner loads from Hypixel.",
+			return kit.small("They show over the game as pop-ups, also while the planner is closed. Overlays over the game in the settings turns the pop-ups off or moves them. Mayor events need the current election, which the planner loads from Hypixel.",
 					in, at, w - px(40));
 		}) + gap;
 		long now = System.currentTimeMillis();
