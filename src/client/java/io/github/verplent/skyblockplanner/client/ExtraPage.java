@@ -341,18 +341,9 @@ final class ExtraPage {
 		Ui ui = s.ui;
 		int petW = Math.max(px(200), w / 6);
 		int cellW = (w - petW) / 5;
-		// The head.
-		int headH = px(58);
-		ui.fill(x, y, w, headH, 0xFF29292D);
-		ui.text("Pet", x + px(10), y + px(18), 14, Weight.BOLD, TEXT);
-		for (int i = 1; i < Pages.RARITIES.size(); i++) {
-			String to = Pages.RARITIES.get(i);
-			int cx = x + petW + (i - 1) * cellW + px(10);
-			ui.text("to ", cx, y + px(18), 12, Weight.REGULAR, MUTED);
-			ui.text(to, cx + ui.textWidth("to ", 12, Weight.REGULAR), y + px(18), 14, Weight.BOLD, RARITY.get(to));
-			ui.text("Taming " + Pages.TAMING.get(to), cx, y + px(40), 12, Weight.REGULAR, MUTED);
-		}
-		y += headH;
+		int head = y;
+		y = stepsHead(x, y, w, petW, cellW);
+		ui.text("Pet", x + px(10), head + px(18), 14, Weight.BOLD, TEXT);
 		for (Pages.Pet pet : pets) {
 			int top = y;
 			// Only rows that can be seen are drawn; their height is still counted.
@@ -373,7 +364,22 @@ final class ExtraPage {
 		return y;
 	}
 
-	private int katRow(Pages.Pet pet, int x, int y, int w, int petW, int cellW) {
+	/** The head of Kat's prices: each rarity she can upgrade to, after a first column of petW. */
+	private int stepsHead(int x, int y, int w, int petW, int cellW) {
+		Ui ui = s.ui;
+		ui.fill(x, y, w, px(58), 0xFF29292D);
+		for (int i = 1; i < Pages.RARITIES.size(); i++) {
+			String to = Pages.RARITIES.get(i);
+			int cx = x + petW + (i - 1) * cellW + px(10);
+			ui.text("to ", cx, y + px(18), 12, Weight.REGULAR, MUTED);
+			ui.text(to, cx + ui.textWidth("to ", 12, Weight.REGULAR), y + px(18), 14, Weight.BOLD, RARITY.get(to));
+			ui.text("Taming " + Pages.TAMING.get(to), cx, y + px(40), 12, Weight.REGULAR, MUTED);
+		}
+		return y + px(58);
+	}
+
+	/** What Kat takes for each step of a pet, under stepsHead. Returns where it ends. */
+	private int steps(Pages.Pet pet, int x, int y, int w, int petW, int cellW) {
 		Ui ui = s.ui;
 		int bottom = y + px(56);
 		List<Pages.Rarity> steps = Pages.upgrades(pet);
@@ -393,6 +399,27 @@ final class ExtraPage {
 				else bottom = Math.max(bottom, cost(step.kat(), cx, y + px(10), cellW - px(20)) + px(10));
 			}
 		}
+		return bottom;
+	}
+
+	/** The card on the page of a pet: what Kat takes to upgrade it, and its stats and bonus effects in every rarity. */
+	int petCard(Pages.Pet pet, int x, int y, int w) {
+		int in = x + px(20);
+		int iw = w - px(40);
+		return kit.card(x, y, w, top -> {
+			s.cardTitle("Kat pet care", in, top);
+			int at = top + px(36);
+			if (Pages.upgrades(pet).isEmpty()) at = kit.small("Kat can’t upgrade this pet.", in, at, iw);
+			else at = steps(pet, in, stepsHead(in, at, iw, 0, iw / 5), iw, 0, iw / 5);
+			at += px(24);
+			s.cardTitle("Stats and bonus effects", in, at);
+			return katDetails(pet, in, at + px(36), iw);
+		});
+	}
+
+	private int katRow(Pages.Pet pet, int x, int y, int w, int petW, int cellW) {
+		Ui ui = s.ui;
+		int bottom = steps(pet, x, y, w, petW, cellW);
 		// The pet: its picture, name and type, which opens its stats.
 		Rectangle place = new Rectangle(x, y, petW, bottom - y);
 		boolean open = openPets.contains(pet.name());
@@ -435,7 +462,7 @@ final class ExtraPage {
 			if (id != null) s.next.add(new Control("~entry:" + id, place, () -> s.openEntry(id)));
 			at += px(2);
 		}
-		ui.text("⏱ " + Pages.duration(cost.seconds()), x, at + px(9), 12, Weight.REGULAR, MUTED);
+		ui.text(Pages.duration(cost.seconds()), x, at + px(9), 12, Weight.REGULAR, COLORS.get("yellow"));
 		return at + px(18);
 	}
 

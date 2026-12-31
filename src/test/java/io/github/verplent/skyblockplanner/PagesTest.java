@@ -3,6 +3,7 @@ package io.github.verplent.skyblockplanner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Locale;
@@ -62,6 +63,21 @@ class PagesTest {
 		assertEquals("+100", golem.rarities().getFirst().stats().getFirst().to());
 		assertEquals("1h 12m", Pages.duration(4320));
 		assertEquals("5m", Pages.duration(300));
+	}
+
+	@Test
+	void everyPetPageFindsItsPet() {
+		for (Pages.Pet pet : PAGES.pets()) for (Pages.Rarity r : pet.rarities()) assertEquals(pet, PAGES.petOf(r.id()), r.id());
+		Library library = Library.load();
+		for (Library.Entry entry : library.items()) {
+			if (!library.rarities(entry.id()).isEmpty()) assertNotNull(PAGES.petOf(entry.id()), entry.id());
+		}
+		for (String name : PlannerData.load().items().keySet()) {
+			if (name.matches(".+ Pet( — .+)?")) assertNotNull(PAGES.petNamed(name), name);
+		}
+		assertEquals("Scatha", PAGES.petNamed("Scatha Pet — Epic").name());
+		assertNull(PAGES.petOf("ENCHANTED_DIAMOND"));
+		assertNull(PAGES.petNamed("Titanium Drill DR-X555"));
 	}
 
 	@Test

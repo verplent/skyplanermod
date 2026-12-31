@@ -95,6 +95,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			timed("dyeAndCalculator", this::dyeAndCalculator);
 			timed("recipeMenu", this::recipeMenu);
 			timed("extraPages", this::extraPages);
+			timed("petPages", this::petPages);
 			timed("scrolling", this::scrolling);
 			timed("timerAndPopups", this::timerAndPopups);
 			timed("sizes", this::sizes);
@@ -251,6 +252,27 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		}
 		clickPlanner("untrack:MITHRIL_ORE");
 		check(!context.computeOnClient(client -> screen().app.values().isTracked("MITHRIL_ORE")), "Mithril is still tracked");
+	}
+
+	/** The page of a pet has what the Kat page has: her price for every rarity, and what each rarity does. */
+	private void petPages() {
+		context.runOnClient(client -> screen().openEntry("SCATHA;4"));
+		settle();
+		shot("pet-page");
+		reveal("~entry:GEMSTONE_MIXTURE");
+		press(InputConstants.KEY_END);
+		settle();
+		shot("pet-page-end");
+		reveal("~entry:GEMSTONE_MIXTURE");
+		clickPlanner("entry:GEMSTONE_MIXTURE");
+		check("GEMSTONE_MIXTURE".equals(context.computeOnClient(client -> screen().entry())), "Kat's item did not open");
+		settle();
+		check(context.computeOnClient(client -> screen().controlNames().stream().noneMatch(name -> name.startsWith("~entry:"))), "An item that is no pet has Kat's prices");
+		context.runOnClient(client -> screen().openItem("Scatha Pet — Epic"));
+		reveal("~entry:GEMSTONE_MIXTURE");
+		press(InputConstants.KEY_END);
+		settle();
+		shot("pet-recipe");
 	}
 
 	private void dyeAndCalculator() {
