@@ -110,7 +110,12 @@ final class TrailPage {
 		if (saved.sort == null) saved.sort = "path";
 		if (saved.query == null) saved.query = "";
 		if (saved.island == null) saved.island = "All";
-		this.have = key -> saved.have.getOrDefault(key, 0.0);
+		// What the player ticked, or what their synced profile shows, whichever is more.
+		this.have = key -> {
+			MyPlayer.Synced now = screen.app.me().current();
+			double live = now == null || now.live == null ? 0 : now.live.getOrDefault(key, 0.0);
+			return Math.max(saved.have.getOrDefault(key, 0.0), live);
+		};
 	}
 
 	private void save() {

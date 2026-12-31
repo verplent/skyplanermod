@@ -93,6 +93,11 @@ public final class PlayerData {
 		return level(xp, dungeonSums, Math.min(cap, dungeonSums.length));
 	}
 
+	/** The XP from 0 to reach a Catacombs or class level. */
+	public long dungeonSum(int level) {
+		return level <= 0 ? 0 : dungeonSums[Math.min(level, dungeonSums.length) - 1];
+	}
+
 	public Level tree(double xp) {
 		return level(xp, treeSums, treeSums.length);
 	}

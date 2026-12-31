@@ -242,6 +242,10 @@ public final class Guides {
 		return totals;
 	}
 
+	public List<Collection> allCollections() {
+		return cols.values().stream().flatMap(List::stream).toList();
+	}
+
 	public List<Collection> collections(String key) {
 		return cols.getOrDefault(key, List.of());
 	}

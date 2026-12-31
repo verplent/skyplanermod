@@ -500,8 +500,39 @@ final class ExtraPage {
 
 	// ---- Museum ----
 
+	/** A tick by hand wins, so a mark can be corrected. */
 	private boolean own(String key) {
-		return Boolean.TRUE.equals(saved.museum.get(key));
+		Boolean ticked = saved.museum.get(key);
+		return ticked != null ? ticked : marked().contains(key);
+	}
+
+	private Set<String> marked;
+	private long markedAt = -1;
+
+	/** The desktop's readSynced: the donations that items of the synced profile were taken out of. */
+	private Set<String> marked() {
+		MyPlayer.Synced now = s.app.me().current();
+		long at = now == null ? 0 : now.at;
+		if (marked != null && at == markedAt) return marked;
+		markedAt = at;
+		marked = new HashSet<>();
+		if (now == null || now.donated == null) return marked;
+		Map<String, Pages.Donation> byKey = new HashMap<>();
+		Map<String, List<Pages.Donation>> lower = new HashMap<>();
+		for (Pages.Donation d : pages.donations()) byKey.put(d.key(), d);
+		for (Pages.Donation d : pages.donations()) if (d.upper() != null) lower.computeIfAbsent(d.upper(), k -> new ArrayList<>()).add(d);
+		for (String id : now.donated) {
+			List<Pages.Donation> sets = pages.donations().stream().filter(d -> d.set() && d.ids().contains(id)).toList();
+			Pages.Donation d = sets.isEmpty() ? byKey.get(id) : sets.size() == 1 ? sets.getFirst() : null;
+			if (d == null) {
+				d = pages.donations().stream().filter(one -> !one.set() && one.ids().contains(id)).findFirst().orElse(null);
+				if (d == null) continue;
+			}
+			// The mark survives an upgrade, so it is from the first tier.
+			while (lower.getOrDefault(d.key(), List.of()).size() == 1) d = lower.get(d.key()).getFirst();
+			if (lower.getOrDefault(d.key(), List.of()).isEmpty()) marked.add(d.key());
+		}
+		return marked;
 	}
 
 	private static String words(String id) {
@@ -540,7 +571,8 @@ final class ExtraPage {
 		y = hero(null, s.library.navIcon("Museum"), "Museum", "Everything you can donate and the SkyBlock XP it gives. 100 XP is one SkyBlock level.", x, y, w);
 		y = kit.card(x, y, w, top -> {
 			s.ui.text("Your progress is kept by ticks", x + px(20), top + px(9), 14, Weight.BOLD, TEXT);
-			return kit.small("Tick what you have donated, or type the Museum XP your SkyBlock level menu shows. Your museum does not fill in from your profile in the game yet.",
+			return kit.small(s.app.me().current() != null ? "Items of your synced profile that were taken out of the museum are ticked. Tick the rest yourself, or type the Museum XP your SkyBlock level menu shows. Hypixel only lists the museum itself with an API key."
+					: "Tick what you have donated, or type the Museum XP your SkyBlock level menu shows. Save your player in the settings, and items taken out of your museum tick themselves.",
 					x + px(20), top + px(24), w - px(40));
 		}) + px(16);
 		List<Pages.Donation> all = pages.donations();

@@ -36,6 +36,16 @@ final class MyPlayer {
 		boolean hidden;
 		Map<String, Long> stock = Map.of();
 		Forge forge;
+		/** Skill, boss and dungeon levels: id -> {level, XP into it}. */
+		Map<String, double[]> levels = Map.of();
+		/** Collections and attribute shards, keyed like the skill pages keep them. */
+		Map<String, Double> counts = Map.of();
+		/** The Catacombs floors cleared, keyed like the skill pages keep them. */
+		List<String> floors = List.of();
+		/** What the trails can tick: key -> 1, or a level. */
+		Map<String, Double> live = Map.of();
+		/** Ids of the items that were in the museum and were taken out again. */
+		List<String> donated = List.of();
 	}
 
 	/** The Forge: what is in it, the player's HOTM tier and their Quick Forge level. */
@@ -150,7 +160,14 @@ final class MyPlayer {
 			// The chosen profile may have been deleted.
 			next.profile = who == null && me.profile != null && shown.profiles().stream().anyMatch(p -> p.id().equals(me.profile)) ? me.profile : null;
 			me = next;
+			Synced before = synced;
 			synced = read(shown, report, PlannerClient.data(), PlannerClient.playerData());
+			// A museum mark stays known when the item is sold or upgraded later.
+			if (before != null && before.donated != null && synced.uuid.equals(before.uuid) && synced.profileId.equals(before.profileId)) {
+				java.util.Set<String> all = new java.util.TreeSet<>(synced.donated);
+				all.addAll(before.donated);
+				synced.donated = List.copyOf(all);
+			}
 			app.save("me", me);
 			app.save("synced", synced);
 		}));
@@ -208,7 +225,142 @@ final class MyPlayer {
 		}
 		out.stock = stock;
 		out.forge = forge(member, shown.trees(), players);
+		fill(out, member, shown.trees(), report, players, PlannerClient.guides(), PlannerClient.trails(), PlannerClient.hotm(), data);
 		return out;
+	}
+
+	private static String slug(String name) {
+		return name.toLowerCase(java.util.Locale.ROOT).replaceAll("['’]", "").replaceAll("[^a-z0-9]+", "_");
+	}
+
+	/** The desktop's fillLevels and checklists: what the skill pages, the trails and the museum can take from the profile. */
+	static void fill(Synced out, JsonObject member, List<Players.Tree> trees, Inspect.Report report, PlayerData players, io.github.verplent.skyblockplanner.Guides guides,
+			io.github.verplent.skyblockplanner.Trails trails, io.github.verplent.skyblockplanner.Hotm hotm, PlannerData data) {
+		// Levels.
+		Map<String, double[]> levels = new HashMap<>();
+		if (PlayerData.object(member, "player_data", "experience") != null) {
+			for (Map.Entry<String, PlayerData.Skill> skill : players.skills().entrySet()) {
+				double xp = PlayerData.number(member, "player_data", "experience", "SKILL_" + skill.getKey());
+				PlayerData.Level level = players.skill(skill.getKey(), member);
+				levels.put(skill.getKey(), new double[] {level.level(), into(xp, skill.getValue().sums(), level)});
+			}
+		}
+		JsonObject bosses = PlayerData.object(member, "slayer", "slayer_bosses");
+		if (bosses != null) for (Map.Entry<String, PlayerData.Boss> boss : players.bosses().entrySet()) {
+			String key = SLAYER_KEYS.get(boss.getKey());
+			if (key == null) continue;
+			double xp = PlayerData.number(bosses, key, "xp");
+			long[] sums = boss.getValue().sums();
+			PlayerData.Level level = PlayerData.level(xp, sums, sums.length);
+			levels.put(boss.getKey(), new double[] {level.level(), into(xp, sums, level)});
+		}
+		JsonObject dungeons = PlayerData.object(member, "dungeons");
+		Double cata = PlayerData.numberOrNull(dungeons, "dungeon_types", "catacombs", "experience");
+		List<String> floors = new ArrayList<>();
+		if (cata != null) {
+			PlayerData.Level level = players.dungeon(cata, Integer.MAX_VALUE);
+			levels.put("Catacombs", new double[] {level.level(), level.max() ? 0 : cata - (level.level() == 0 ? 0 : cataSum(players, level.level()))});
+			JsonObject classes = PlayerData.object(dungeons, "player_classes");
+			if (classes != null) for (String name : classes.keySet()) {
+				double xp = PlayerData.number(classes, name, "experience");
+				PlayerData.Level classLevel = players.dungeon(xp, 50);
+				String track = name.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + name.substring(1);
+				levels.put(track, new double[] {classLevel.level(), classLevel.max() ? 0 : xp - (classLevel.level() == 0 ? 0 : cataSum(players, classLevel.level()))});
+			}
+			for (String[] type : new String[][] {{"catacombs", "F"}, {"master_catacombs", "M"}}) {
+				JsonObject done = PlayerData.object(dungeons, "dungeon_types", type[0], "tier_completions");
+				if (done != null) for (String floor : done.keySet()) {
+					if (floor.matches("\\d") && PlayerData.number(done, floor) > 0) floors.add(floor.equals("0") ? "floorEntrance" : "floor" + type[1] + floor);
+				}
+			}
+		}
+		out.levels = levels;
+		out.floors = floors;
+
+		// Collections and attribute shards.
+		Map<String, Double> counts = new HashMap<>();
+		Map<String, Double> live = new HashMap<>();
+		JsonObject collected = PlayerData.object(member, "collection");
+		if (collected != null) for (var col : guides.allCollections()) {
+			double have = PlayerData.number(collected, col.id());
+			counts.put("collection" + col.id(), have);
+			for (var tier : col.tiers()) if (have >= tier.amount()) live.put(col.name() + " collection " + tier.tier(), 1.0);
+		}
+		JsonObject stacks = PlayerData.object(member, "attributes", "stacks");
+		if (stacks != null) for (var shard : guides.shards()) {
+			double consumed = PlayerData.number(stacks, slug(shard.abilityName()));
+			counts.put("shard" + shard.shardId(), consumed);
+			int[] steps = guides.shardLevels(shard.rarity());
+			if (steps == null) continue;
+			double left = consumed;
+			int level = 0;
+			while (level < steps.length && (left -= steps[level]) >= 0) level++;
+			live.put(shard.abilityName(), (double) level);
+		}
+		out.counts = counts;
+
+		// The trails: what is owned, the pets, HOTM and the Mining level.
+		java.util.Set<String> owned = new java.util.HashSet<>(out.stock.keySet());
+		for (List<Inspect.Box> boxes : report.storage().values()) for (Inspect.Box box : boxes) for (Inspect.Slot slot : box.slots()) if (slot != null && slot.id() != null) owned.add(slot.id());
+		for (Inspect.Box box : report.worn()) for (Inspect.Slot slot : box.slots()) if (slot != null && slot.id() != null) owned.add(slot.id());
+		java.util.function.Predicate<String> own = name -> {
+			PlannerData.Item item = data.items().get(name);
+			return item != null && item.ids().stream().anyMatch(owned::contains);
+		};
+		List<String> rarities = List.of("Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine");
+		for (var row : trails.accessories()) {
+			boolean better = trails.accessories().stream().anyMatch(other -> other.family() != null && other.family().equals(row.family())
+					&& rarities.indexOf(other.rarity()) >= rarities.indexOf(row.rarity()) && own.test(other.name()));
+			if (better) live.put(row.name(), 1.0);
+		}
+		java.util.Set<String> topPets = new java.util.HashSet<>();
+		for (Inspect.Pet pet : report.pets()) {
+			if ((pet.tier().equals("LEGENDARY") || pet.tier().equals("MYTHIC")) && pet.level() != null && pet.level() >= 100) topPets.add(pet.type());
+		}
+		java.util.regex.Pattern petKey = java.util.regex.Pattern.compile("^(.+ Pet)(?: / Legendary)?$");
+		Players.Tree tree = trees.stream().filter(Players.Tree::active).findFirst().orElse(trees.isEmpty() ? null : trees.getFirst());
+		Map<String, Integer> hotmMax = new HashMap<>();
+		for (var perk : hotm.perks()) hotmMax.put(perk.name(), perk.max());
+		for (var node : trails.everyNode()) {
+			if (node.key == null) continue;
+			boolean number = node.max != null && node.max > 0;
+			if (tree != null && hotmMax.containsKey(node.key)) {
+				int level = tree.nodes().getOrDefault(slug(node.key), 0);
+				if (number) live.put(node.key, (double) level);
+				else if (level >= hotmMax.get(node.key)) live.put(node.key, 1.0);
+				continue;
+			}
+			if (number) continue;
+			var pet = petKey.matcher(node.key);
+			if (pet.matches()) {
+				PlannerData.Item item = data.items().get(pet.group(1));
+				if (item != null && item.ids().stream().anyMatch(id -> topPets.contains(id.split(";")[0]))) live.put(node.key, 1.0);
+			} else if (!node.key.contains(" / ") && own.test(node.key)) live.put(node.key, 1.0);
+		}
+		if (tree != null && tree.nodes().getOrDefault("mole", 0) >= 200) live.put("Mole max", 1.0);
+		double[] mining = levels.get("MINING");
+		if (mining != null) live.put("Mining level", mining[0]);
+		out.live = live;
+
+		// The museum: items that carry its mark.
+		java.util.Set<String> donated = new java.util.TreeSet<>();
+		for (List<Inspect.Box> boxes : report.storage().values()) for (Inspect.Box box : boxes) for (Inspect.Slot slot : box.slots()) if (slot != null && slot.donated() && slot.id() != null) donated.add(slot.id());
+		for (Inspect.Box box : report.worn()) for (Inspect.Slot slot : box.slots()) if (slot != null && slot.donated() && slot.id() != null) donated.add(slot.id());
+		out.donated = List.copyOf(donated);
+	}
+
+	private static final Map<String, String> SLAYER_KEYS = Map.of("Revenant_Horror", "zombie", "Tarantula_Broodfather", "spider", "Sven_Packmaster", "wolf",
+			"Voidgloom_Seraph", "enderman", "Inferno_Demonlord", "blaze", "Riftstalker_Bloodfiend", "vampire");
+
+	/** XP into the level reached. */
+	private static double into(double xp, long[] sums, PlayerData.Level level) {
+		if (level.max()) return 0;
+		return xp - (level.level() == 0 ? 0 : sums[level.level() - 1]);
+	}
+
+	/** The XP from 0 to reach a dungeon level. */
+	private static double cataSum(PlayerData players, int level) {
+		return players.dungeonSum(level);
 	}
 
 	static Forge forge(JsonObject member, List<Players.Tree> trees, PlayerData players) {

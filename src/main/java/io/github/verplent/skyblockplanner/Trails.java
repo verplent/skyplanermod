@@ -321,6 +321,14 @@ public final class Trails {
 
 	// ---- Scores ----
 
+	/** Every task of every trail and conditional group, for the profile sync. */
+	public List<Node> everyNode() {
+		List<Node> all = new ArrayList<>();
+		file.groups.values().forEach(groups -> all.addAll(flat(groups)));
+		file.cond.values().forEach(groups -> all.addAll(flat(groups)));
+		return all;
+	}
+
 	public static List<Node> flat(List<Node> items) {
 		List<Node> out = new ArrayList<>();
 		for (Node x : items) {

@@ -28,7 +28,8 @@ final class Inspect {
 	static final List<String> TIERS = List.of("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "DIVINE", "SPECIAL", "VERY_SPECIAL", "ULTIMATE");
 
 	/** An item in a slot. name and lore keep Minecraft's color codes. */
-	record Slot(String id, String name, List<String> lore, int count, Double value) {
+	/** donated: the item was in the museum and was taken out again. */
+	record Slot(String id, String name, List<String> lore, int count, Double value, boolean donated) {
 	}
 
 	/** A container: its title, its slots (null for an empty one) and how many slots go in a row. */
@@ -238,7 +239,8 @@ final class Inspect {
 				// Not a SkyBlock item, or a new kind.
 			}
 		}
-		return new Slot(libraryId(extra, library), name, lore, count == null ? 1 : Math.max(1, (int) Nbt.num(count)), value);
+		boolean donated = Nbt.num(extra.get("donated_museum")) > 0 || "true".equals(String.valueOf(extra.get("donated_museum")));
+		return new Slot(libraryId(extra, library), name, lore, count == null ? 1 : Math.max(1, (int) Nbt.num(count)), value, donated);
 	}
 
 	/** The library id of an item. Pets, runes and books with one enchantment have their own ids there. */

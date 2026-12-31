@@ -42,6 +42,9 @@ final class GuidePage {
 		Map<String, Boolean> checks = new HashMap<>();
 		Map<String, Double> counts = new HashMap<>();
 		Map<String, String> choices = new HashMap<>();
+		/** When the synced profile was last written into the pages. */
+		long synced;
+		String syncedProfile;
 	}
 
 	/** Every floor: name, boss, required level, and the skill if it is not Catacombs. From the wiki's Catacombs/Floors. */
@@ -90,8 +93,25 @@ final class GuidePage {
 		return guides.label(key);
 	}
 
+	/** The desktop's fillLevels: a sync writes the real numbers into the fields. They can still be changed by hand until the next sync. */
+	private void applySync() {
+		MyPlayer.Synced now = s.app.me().current();
+		if (now == null || now.hidden || now.at == saved.synced && now.profileId.equals(saved.syncedProfile)) return;
+		for (var level : now.levels.entrySet()) {
+			Progress progress = saved.progress.computeIfAbsent(level.getKey(), key -> new Progress());
+			progress.lv = (int) level.getValue()[0];
+			progress.partial = level.getValue()[1];
+		}
+		saved.counts.putAll(now.counts);
+		for (String floor : now.floors) saved.checks.put(floor, true);
+		saved.synced = now.at;
+		saved.syncedProfile = now.profileId;
+		save();
+	}
+
 	/** The level reached of a skill, as its card shows it. */
 	String level(String key) {
+		applySync();
 		Progress progress = saved.progress.get(key);
 		Guides.Skill skill = guides.skill(key);
 		if (skill != null) return "Level " + (progress == null ? 0 : progress.lv) + " / " + skill.maxLevel();
@@ -104,6 +124,7 @@ final class GuidePage {
 	}
 
 	int draw(String key, int x, int y, int w) {
+		applySync();
 		y = banner(key, x, y, w);
 		if (key.equals("sources")) return credits(x, y, w);
 		return skill(key, x, y, w);

@@ -593,6 +593,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				  "mining_2":{"custom_name":"Gem build"}},
 				 "mining_core":{"powder_mithril":1000,"powder_spent_mithril":50000},
 				 "collection":{"WHEAT":5000,"COBBLESTONE":70000},
+				 "attributes":{"stacks":{"nature_elemental":3}},
 				 "fairy_soul":{"total_collected":200},
 				 "accessory_bag_storage":{"highest_magical_power":850,"selected_power":"silky"},
 				 "player_stats":{"kills":{"total":12345},"highest_critical_damage":2500000.5},
@@ -644,6 +645,19 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(synced != null && synced.profileName.equals("Apple"), "The profile was not synced");
 		check(synced.stock.getOrDefault("MITHRIL_ORE", 0L) == 5000 && synced.stock.getOrDefault("ESSENCE_DIAMOND", 0L) == 500, "Sacks or essence missing: " + synced.stock);
 		check(!synced.stock.containsKey("ASPECT_OF_THE_END"), "The carried inventory should be counted live, not from the profile");
+		// What the skill pages and trails take from it.
+		double[] mining = synced.levels.get("MINING");
+		check(mining != null && mining[0] > 0, "No Mining level from the profile");
+		check(synced.counts.getOrDefault("collectionWHEAT", 0.0) == 5000 && synced.counts.getOrDefault("shardC1", 0.0) == 3, "Wrong collection or shard: " + synced.counts);
+		check(synced.floors.contains("floorEntrance") && synced.floors.contains("floorF1") && !synced.floors.contains("floorF2"), "Wrong floors: " + synced.floors);
+		check(synced.live.getOrDefault("Mining level", 0.0) == mining[0], "The trails don't get the Mining level: " + synced.live.get("Mining level"));
+		check(synced.live.containsKey("Wheat collection 1"), "No collection tier for the trails");
+		context.runOnClient(client -> screen().openGuide("MINING"));
+		settle();
+		check(context.computeOnClient(client -> screen().guidePage.saved().progress.get("MINING").lv) == (int) mining[0], "The Mining page did not take the level");
+		check(context.computeOnClient(client -> screen().guidePage.saved().counts.get("collectionWHEAT")) == 5000, "The page did not take the collection");
+		check(context.computeOnClient(client -> screen().guidePage.saved().checks.getOrDefault("floorF1", false)), "The floor was not ticked");
+		clickPlanner("nav:settings");
 		List<MyPlayer.Slot> slots = context.computeOnClient(client -> app().me().forgeSlots());
 		check(slots.size() == 2 && slots.getFirst().end() < slots.get(1).end() && slots.getFirst().name().equals("Golden Plate"), "Wrong forge: " + slots);
 		settle();
@@ -781,6 +795,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			String name = System.getenv("SKYBLOCK_PLANNER_TEST_PLAYER");
 			if (name != null) {
 				Players.web = real;
+				clickPlanner("nav:player");
 				clickPlanner("player-name");
 				context.getInput().holdControl();
 				press(InputConstants.KEY_A);
@@ -798,6 +813,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				}
 				settle();
 				context.takeScreenshot("player-real-lower");
+				// The sync of the real player, logged to compare with the game.
+				context.runOnClient(client -> app().me().sync(name, false));
+				waitFor("the real sync", 60, client -> !app().me().busy());
+				MyPlayer.Synced realSync = context.computeOnClient(client -> app().me().current());
+				check(realSync != null, "The real player was not synced: " + context.computeOnClient(client -> app().me().error()));
+				System.out.println("REAL SYNC " + realSync.profileName + " stock " + realSync.stock.size() + " levels " + new Gson().toJson(realSync.levels) + " floors " + realSync.floors
+						+ " live " + realSync.live.size() + " " + new Gson().toJson(realSync.live) + " donated " + realSync.donated + " forge " + new Gson().toJson(realSync.forge));
+				context.runOnClient(client -> app().me().remove());
 			}
 		} finally {
 			Players.web = real;
