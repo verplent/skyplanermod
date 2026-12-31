@@ -9,8 +9,10 @@ import io.github.verplent.skyblockplanner.SharedProgress;
 import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +26,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.network.chat.Component;
@@ -713,6 +716,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		press(InputConstants.KEY_HOME);
 		clickPlanner("notify-test");
 		check(context.computeOnClient(client -> app().notifications().history().contains("Test notification")), "No test notification");
+		// Only the planner's own pop-up, and not a second one as a toast of the game.
+		check(context.computeOnClient(client -> app().notes().stream().filter(note -> note.title().equals("Test notification")).count()) == 1, "Not one pop-up");
+		check(context.computeOnClient(client -> {
+			client.gui.toastManager().clear();
+			app().notifications().test();
+			app().notes().removeLast();
+			return queuedToasts(client); // Before the game takes them out of the queue to show them.
+		}) == 0, "A toast of the game as well");
 		settle();
 		shot("notifications");
 		check(context.computeOnClient(client -> Notifications.until(90 * 60_000L)).equals("In 1 h 30 min"), "Wrong wait text");
@@ -720,6 +731,16 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("nav:settings");
 		clickPlanner("me-remove");
 		check(context.computeOnClient(client -> app().me().current() == null && app().me().name() == null), "The player was not removed");
+	}
+
+	private static int queuedToasts(Minecraft client) {
+		try {
+			Field queued = ToastManager.class.getDeclaredField("queued");
+			queued.setAccessible(true);
+			return ((Collection<?>) queued.get(client.gui.toastManager())).size();
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	/** Looks up a player, marks them, and loads their HOTM tree into the calculator. */

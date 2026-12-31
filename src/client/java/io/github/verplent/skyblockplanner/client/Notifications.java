@@ -13,9 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 
 /**
@@ -212,8 +210,6 @@ final class Notifications {
 		if (notes.isEmpty()) return;
 		Minecraft client = Minecraft.getInstance();
 		for (String[] note : notes) {
-			// A toast of the game, so that it shows also while the planner and its pop-ups are closed.
-			SystemToast.add(client.gui.toastManager(), new SystemToast.SystemToastId(8000L), Component.literal(note[0]), Component.literal(note[1]));
 			app.note(note[0], note[1]);
 			history.add(note[0]);
 			if (history.size() > 20) history.removeFirst();
