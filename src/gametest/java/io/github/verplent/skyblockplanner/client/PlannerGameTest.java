@@ -282,14 +282,27 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		// The Dye Planner: pick a piece, dye it, turn the model.
 		clickPlanner("nav:dye");
 		check(screen().page() == PlannerScreen.Page.EXTRA && "dye".equals(context.computeOnClient(client -> screen().extra())), "The Dye Planner did not open");
-		clickPlanner("select:dye-set");
-		clickPlanner("choice:Fervor Armor");
-		check("Fervor Armor".equals(context.computeOnClient(client -> dyes().parts().get(2).set)), "The armor set was not applied");
+		settle();
+		context.waitTicks(20); // The pictures of the armor are drawn a few at a time.
+		shot("dye-sets");
+		clickPlanner("text:armor-search");
+		context.getInput().typeChars("wise dragon");
+		press(InputConstants.KEY_RETURN);
+		clickPlanner("dye-set:Wise Dragon Armor");
+		check(context.computeOnClient(client -> dyes().slots().stream().allMatch(slot -> slot.id.startsWith("WISE_DRAGON_"))), "The armor set was not put on");
+		settle();
+		shot("dye-armor");
+		clickPlanner("dye-tab:dyes");
+		reveal("~dye:Sangria Dye");
+		clickPlanner("dye:Sangria Dye");
+		check(context.computeOnClient(client -> dyes().slots().getFirst().dye.isEmpty() && dyes().slots().subList(1, 4).stream().allMatch(slot -> slot.dye.equals("Sangria Dye"))),
+				"The dye is not on everything but the head");
+		reveal("~dye-slot:1");
 		clickPlanner("dye-slot:1");
 		check(context.computeOnClient(client -> dyes().selected()) == 1, "The chestplate was not selected");
 		reveal("~dye:Aquamarine Dye");
 		clickPlanner("dye:Aquamarine Dye");
-		check("Aquamarine Dye".equals(context.computeOnClient(client -> dyes().parts().get(1).dye)), "The dye was not applied");
+		check(context.computeOnClient(client -> dyes().slots().get(1).dye.equals("Aquamarine Dye") && dyes().slots().get(2).dye.equals("Sangria Dye")), "The dye was not only on the chestplate");
 		reveal("~dye-stage");
 		int[] stage = middleOf("dye-stage");
 		double before = context.computeOnClient(client -> dyes().yaw());
@@ -307,9 +320,13 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		reveal("~dye-front");
 		clickPlanner("dye-front");
 		check(context.computeOnClient(client -> dyes().yaw()) == 0, "Front did not turn the model back");
+		settle();
+		int boots = context.computeOnClient(client -> dyes().stageColor(0.45, 0.88));
+		check((boots >> 16 & 255) > 90 && (boots >> 8 & 255) < 40 && (boots & 255) < 40, "The boots are not red: " + Integer.toHexString(boots));
+		shot("dye-front");
 		reveal("~dye-reset");
 		clickPlanner("dye-reset");
-		check(context.computeOnClient(client -> dyes().parts().stream().allMatch(part -> part.set.equals("Armor of Divan") && part.dye.isEmpty())), "Reset left a change");
+		check(context.computeOnClient(client -> dyes().slots().stream().allMatch(slot -> slot.id.isEmpty() && slot.dye.isEmpty())), "Something is still on");
 
 		// The calculator in the search.
 		context.runOnClient(client -> screen().setQuery(""));

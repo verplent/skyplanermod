@@ -318,6 +318,11 @@ final class Ui {
 
 	// ---- Pictures ----
 
+	/** A picture of its own texture, in its own size. */
+	void picture(Identifier texture, int x, int y, int w, int h) {
+		if (!dry) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, w, h, w, h, w, h, -1);
+	}
+
 	/** The icon of an item of the recipes. */
 	void icon(PlannerData data, String item, int x, int y, int size) {
 		PlannerData.Item found = data.items().get(item);

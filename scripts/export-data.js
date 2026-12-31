@@ -50,3 +50,11 @@ fs.mkdirSync(out, { recursive: true });
 const lines = Object.entries(items).map(([name, item]) => `${JSON.stringify(name)}:${JSON.stringify(item)}`);
 fs.writeFileSync(path.join(out, 'items.json'), `{"format":2,"items":{\n${lines.join(',\n')}\n}}\n`);
 console.log(`${names.size} items, ${Object.keys(recipes).length} with recipes`);
+
+// The dye planner's armor, dyes and helmet skins, and its textures.
+vm.runInContext(fs.readFileSync(path.join(planner, 'src', 'data', 'dye-armor.js'), 'utf8'), sandbox);
+const { sets, skins, dyes } = sandbox.DYE_DATA;
+const rows = (list) => `[\n${list.map((row) => JSON.stringify(row)).join(',\n')}\n]`;
+fs.writeFileSync(path.join(out, 'dyes.json'), `{"sets":${rows(sets)},\n"skins":${rows(skins)},\n"dyes":${rows(dyes)}}\n`);
+for (const name of ['dye-armor.png', 'dye-heads.png']) fs.copyFileSync(path.join(planner, 'src', 'images', name), path.join(out, name));
+console.log(`${sets.length} armor sets, ${dyes.length} dyes`);
