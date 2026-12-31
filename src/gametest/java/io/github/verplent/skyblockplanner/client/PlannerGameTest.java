@@ -307,6 +307,18 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> dyes().slots().stream().allMatch(slot -> slot.id.startsWith("WISE_DRAGON_"))), "The armor set was not put on");
 		settle();
 		shot("dye-armor");
+		clickPlanner("dye-tab:skins");
+		settle();
+		context.waitTicks(20);
+		shot("dye-skins");
+		reveal("~dye-skin:SHADOW_ASSASSIN_HOT_HEAD");
+		clickPlanner("dye-skin:SHADOW_ASSASSIN_HOT_HEAD");
+		check(context.computeOnClient(client -> dyes().slots().getFirst().id.equals("SHADOW_ASSASSIN_HELMET") && dyes().slots().getFirst().skin.equals("SHADOW_ASSASSIN_HOT_HEAD")),
+				"The skin did not bring its helmet");
+		reveal("~dye-skin:WISE_BABY");
+		clickPlanner("dye-skin:WISE_BABY");
+		check(context.computeOnClient(client -> dyes().slots().getFirst().id.equals("WISE_DRAGON_HELMET") && dyes().slots().getFirst().skin.equals("WISE_BABY")), "The Baby Skin is not on");
+		reveal("~dye-tab:dyes");
 		clickPlanner("dye-tab:dyes");
 		reveal("~dye:Sangria Dye");
 		clickPlanner("dye:Sangria Dye");
