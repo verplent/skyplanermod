@@ -441,7 +441,7 @@ final class HotmPage {
 		Ui ui = s.ui;
 		int w = Math.max(px(30), ui.textWidth(text, 12, Weight.MEDIUM) + px(20));
 		Rectangle place = new Rectangle(x, middle - px(16), w, px(32));
-		ui.box(place.x, place.y, w, place.height, px(9), s.overContent(place) ? HOVER : SURFACE, EDGE);
+		ui.box(place.x, place.y, w, place.height, px(9), s.glow(place, SURFACE, HOVER), EDGE);
 		centered(text, (int) place.getCenterX(), middle, 12, Weight.MEDIUM, TEXT);
 		s.next.add(new Control(name, place, action));
 		return place;
@@ -490,7 +490,7 @@ final class HotmPage {
 			Rectangle place = new Rectangle(x + i * (bw + gap), y, bw, px(64));
 			boolean on = i == active;
 			int count = trees.get(i).size();
-			ui.box(place.x, place.y, bw, place.height, px(9), on ? 0xFF3A2D26 : s.overContent(place) ? HOVER : CARD, on ? ACCENT : EDGE);
+			ui.box(place.x, place.y, bw, place.height, px(9), on ? 0xFF3A2D26 : s.glow(place, CARD, HOVER), on ? ACCENT : EDGE);
 			String small = count > 0 ? count + "/" + hotm.tokens() + " tokens" : "Empty";
 			List<String> lines = ui.wrap(small, bw - px(4), 9, Weight.REGULAR);
 			int numberY = place.y + (lines.size() > 1 ? px(20) : px(24));
@@ -512,7 +512,7 @@ final class HotmPage {
 		y = stats(stats, x, y, w) + px(10);
 		int barH = px(6);
 		ui.round(x, y, w, barH, barH / 2, 0xFF2A2A2F);
-		if (!tree.isEmpty()) ui.round(x, y, Math.max(barH, w * tree.size() / hotm.tokens()), barH, barH / 2, ACCENT);
+		if (!tree.isEmpty()) ui.round(x, y, Math.max(barH, (int) (w * tree.size() / hotm.tokens() * ui.filled)), barH, barH / 2, ACCENT);
 		y += barH + px(8);
 		String core = (hotm.tokens() - tree.size()) + " tokens remaining · Fixed Core cost: 150,000 Mithril / 1,400,000 Gemstone / 3,000,000 Glacite"
 				+ (coreBill[active] ? " (included above)" : " (excluded above)");
@@ -520,7 +520,7 @@ final class HotmPage {
 
 		List<String> label = ui.wrap("Include already-maxed Core powder in totals", w - px(54), 13, Weight.REGULAR);
 		Rectangle check = new Rectangle(x, y, w, Math.max(px(38), label.size() * px(18) + px(16)));
-		ui.box(check.x, check.y, w, check.height, px(9), s.overContent(check) ? HOVER : SURFACE, EDGE);
+		ui.box(check.x, check.y, w, check.height, px(9), s.glow(check, SURFACE, HOVER), EDGE);
 		s.checkbox(x + px(12), (int) check.getCenterY(), coreBill[active]);
 		int line = check.y + (check.height - label.size() * px(18)) / 2 + px(9);
 		for (String part : label) {
@@ -590,7 +590,7 @@ final class HotmPage {
 		ui.text("Select a build", x, y + px(8), 13, Weight.REGULAR, MUTED);
 		y += px(20);
 		Rectangle box = new Rectangle(x, y, w, px(37));
-		ui.box(box.x, box.y, w, box.height, px(9), s.overContent(box) ? HOVER : SURFACE, choicesOpen ? ACCENT : EDGE);
+		ui.box(box.x, box.y, w, box.height, px(9), s.glow(box, SURFACE, HOVER), choicesOpen ? ACCENT : EDGE);
 		ui.text(ui.cut(preset.name(), w - px(36), 14, Weight.REGULAR), box.x + px(10), (int) box.getCenterY(), 14, Weight.REGULAR, TEXT);
 		ui.text("▾", box.x + w - px(22), (int) box.getCenterY(), 14, Weight.REGULAR, MUTED);
 		s.next.add(new Control("~preset-choose", box, () -> choicesOpen = !choicesOpen));

@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import io.github.verplent.skyblockplanner.PlannerData;
 import java.awt.Rectangle;
 import java.util.ArrayDeque;
@@ -101,6 +102,11 @@ final class Ui {
 	private int clipTop = Integer.MIN_VALUE;
 	private int clipBottom = Integer.MAX_VALUE;
 	private final Deque<int[]> clips = new ArrayDeque<>();
+	/** How much of everything that is drawn can be seen, from 0 to 1, see {@link #layer}. */
+	private double seen = 1;
+	private final Deque<Double> layers = new ArrayDeque<>();
+	/** How far the bars have filled up after a page was opened, from 0 to 1. */
+	double filled = 1;
 
 	/** Everything between this and {@link #end} is in pixels of the window. */
 	Ui(GuiGraphicsExtractor graphics) {
@@ -140,10 +146,36 @@ final class Ui {
 		graphics.pose().popMatrix();
 	}
 
+	/**
+	 * What is drawn until {@link #endLayer} is moved, see-through and smaller or larger around a point, for animations.
+	 * What can be clicked stays where it is without that.
+	 */
+	void layer(double seen, double moveX, double moveY, double grow, double middleX, double middleY) {
+		layers.push(this.seen);
+		this.seen *= Math.clamp(seen, 0, 1);
+		if (graphics == null) return;
+		graphics.pose().pushMatrix();
+		graphics.pose().translate((float) (moveX + middleX * (1 - grow)), (float) (moveY + middleY * (1 - grow)));
+		graphics.pose().scale((float) grow);
+	}
+
+	void layer(double seen, double moveX, double moveY) {
+		layer(seen, moveX, moveY, 1, 0, 0);
+	}
+
+	boolean layered() {
+		return !layers.isEmpty();
+	}
+
+	void endLayer() {
+		seen = layers.pop();
+		if (graphics != null) graphics.pose().popMatrix();
+	}
+
 	/** The front of a player's head, from their skin. */
 	void face(net.minecraft.world.entity.player.PlayerSkin skin, int x, int y, int size) {
 		if (dry) return;
-		net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(graphics, skin, x, y, size);
+		net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(graphics, skin, x, y, size, Motion.fade(-1, seen));
 	}
 
 	/** There are only fonts for these sizes, see scripts/make-fonts.py. */
@@ -190,7 +222,8 @@ final class Ui {
 
 	/** Draws many rectangles or corners as one, in colors that {@link Theme#map} has already changed. */
 	void draw(Shapes shapes) {
-		if (dry) return;
+		if (dry || seen <= 0) return;
+		if (seen < 1) shapes.fade(seen);
 		if (pose == null || !pose.equals(graphics.pose())) pose = new Matrix3x2f(graphics.pose());
 		Shapes placed = shapes.place(pose, graphics.scissorStack.peek());
 		if (placed != null) graphics.guiRenderState.addGuiElement(placed);
@@ -204,7 +237,7 @@ final class Ui {
 	void progress(int x, int y, int w, double share) {
 		int h = px(6);
 		round(x, y, w, h, h / 2, 0xFF2A2A2F);
-		if (share > 0) round(x, y, Math.max(h, (int) (w * share)), h, h / 2, share >= 1 ? DONE : ACCENT);
+		if (share > 0) round(x, y, Math.max(h, (int) (w * share * filled)), h, h / 2, share >= 1 ? DONE : ACCENT);
 	}
 
 	// ---- Text ----
@@ -265,14 +298,14 @@ final class Ui {
 		Written written = font.face.write(text, this.font);
 		int end = x + Math.round(written.width * font.grow);
 		int room = letters(size);
-		if (dry || !inSight(middle - room, 2 * room)) return end;
+		if (dry || seen <= 0 || !inSight(middle - room, 2 * room)) return end;
 		// The capital letters of Noto Sans are 0.714 of its size high. The game puts the bottom of the letters 7 below
 		// the given height, whatever the size of the font.
 		float bottom = middle + size * scale * 0.357f;
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(x, bottom - 7 * font.grow);
 		graphics.pose().scale(font.grow);
-		graphics.text(this.font, written.text, 0, 0, Theme.map(color), shadow);
+		graphics.text(this.font, written.text, 0, 0, Motion.fade(Theme.map(color), seen), shadow);
 		graphics.pose().popMatrix();
 		return end;
 	}
@@ -337,7 +370,7 @@ final class Ui {
 			graphics.pose().pushMatrix();
 			graphics.pose().translate(x, y);
 			graphics.pose().scale(grow);
-			graphics.text(font, Component.literal(text), 0, 0, color, shadow);
+			graphics.text(font, Component.literal(text), 0, 0, Motion.fade(color, seen), shadow);
 			graphics.pose().popMatrix();
 		}
 		return x + Math.round(font.width(text) * grow);
@@ -394,7 +427,7 @@ final class Ui {
 
 	/** A picture of its own texture, in its own size. */
 	void picture(Identifier texture, int x, int y, int w, int h) {
-		if (!dry && inSight(y, h)) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, w, h, w, h, w, h, -1);
+		if (!dry && inSight(y, h)) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, w, h, w, h, w, h, Motion.fade(-1, seen));
 	}
 
 	/** The icon of an item of the recipes. */
@@ -414,6 +447,6 @@ final class Ui {
 			iconHeight = Math.ceilDiv(count, ICON_COLUMNS) * ICON;
 		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS, x, y, index % ICON_COLUMNS * ICON, index / ICON_COLUMNS * ICON,
-				size, size, ICON, ICON, ICON_WIDTH, iconHeight, -1);
+				size, size, ICON, ICON, ICON_WIDTH, iconHeight, Motion.fade(-1, seen));
 	}
 }

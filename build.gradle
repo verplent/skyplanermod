@@ -3,7 +3,7 @@ plugins {
 	id 'net.fabricmc.fabric-loom'
 }
 
-version = "${mod_version}.${System.getenv('GITHUB_RUN_NUMBER') ?: 0}"
+version = "${mod_version}.${System.getenv('GITHUB_RUN_NUMBER') ?: 0}${project.hasProperty('debug') ? '-debug' : ''}"
 group = 'io.github.verplent'
 base.archivesName = "skyblock-planner-mod-${minecraft_version}"
 
@@ -52,7 +52,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 processResources {
-	def values = [version: project.version, minecraft: minecraft_version, loader: loader_version]
+	def values = [version: project.version, minecraft: minecraft_version, loader: loader_version, debug: project.hasProperty('debug')]
 	inputs.properties values
 	filesMatching('fabric.mod.json') {
 		expand values

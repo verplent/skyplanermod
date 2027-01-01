@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -89,6 +90,11 @@ final class Shapes implements GuiElementRenderState {
 		top = Math.min(top, y);
 		right = Math.max(right, x + w);
 		bottom = Math.max(bottom, y + h);
+	}
+
+	/** Makes all of it more see-through. */
+	void fade(double part) {
+		for (int i = 0; i < count; i++) colors[i] = Motion.fade(colors[i], part);
 	}
 
 	/** Ready to draw, or null if nothing of it can be seen. */

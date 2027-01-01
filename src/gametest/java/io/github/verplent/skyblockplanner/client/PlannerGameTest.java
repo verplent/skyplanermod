@@ -72,6 +72,13 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				return;
 			}
 
+			if (System.getenv("SKYBLOCK_PLANNER_ANIMATIONS") != null) {
+				animations();
+				return;
+			}
+			// The other parts click where something is as soon as it is there.
+			context.runOnClient(client -> app().animations(false));
+
 			// Nothing to download or start: the planner is there at once.
 			press(InputConstants.KEY_RSHIFT);
 			context.waitForScreen(PlannerScreen.class);
@@ -114,6 +121,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			shot("playing");
 			timed("overlays", this::overlays);
 			timed("openings", this::openings);
+			timed("animations", this::animations);
 		}
 	}
 
@@ -1318,6 +1326,70 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		check(!opensWithRightShift(), "The key still works after it was removed in the controls");
 		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
+	}
+
+	/** The planner opens, moves and closes, and can be used all the while. */
+	private void animations() {
+		context.runOnClient(client -> app().animations(true));
+		context.runOnClient(client -> client.gui.setScreen(null));
+		context.waitTicks(2);
+		check(opensWithRightShift(), "The planner does not open");
+		waitFor("the planner to open", 10, client -> opened() == 1);
+		settle();
+		FrameTimes.Cost still = FrameTimes.measure(context, 5, 5, graphics -> screen().extractRenderState(graphics, 0, 0, 0));
+		check(still.elements() < 250, "The library has too many shapes: " + still);
+
+		// A click counts at once, also while the page before it still moves.
+		clickPlanner("nav:settings");
+		check(screen().page() == PlannerScreen.Page.SETTINGS, "The settings did not open");
+		clickPlanner("nav:pinned");
+		clickPlanner("back");
+		check(screen().page() == PlannerScreen.Page.SETTINGS, "Back did not go back");
+		settle();
+		settle();
+		shot("animations-settings");
+
+		// The page follows the mouse wheel and arrives.
+		clickPlanner("nav:library");
+		settle();
+		settle();
+		shot("animations-library");
+		int[] at = middleOf("nav:library");
+		context.getInput().setCursorPos(at[0] + 600, at[1] + 300);
+		context.getInput().scroll(-4);
+		waitFor("the page to scroll", 10, client -> screen().scrolled() > 0 && screen().shownScroll() == screen().scrolled());
+
+		// The pop-up comes, and leaves after a click.
+		context.runOnClient(client -> {
+			app().notes().clear();
+			app().note("Dark Auction", "Starts in 5 minutes");
+		});
+		settle();
+		shot("animations-note");
+		Rectangle note = context.computeOnClient(client -> app().place(Ui.measuring(), Overlays.Kind.NOTES));
+		context.getInput().setCursorPos(note.getCenterX(), note.getCenterY());
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		waitFor("the pop-up to leave", 3, client -> app().notes().isEmpty());
+
+		// Closing gives the game back at once. What is left of the planner fades away over it.
+		context.runOnClient(client -> {
+			client.gui.screen().onClose();
+			check(client.gui.screen() == null, "The planner keeps the game waiting while it closes");
+			check(app().leaving() != null, "The planner does not fade away");
+		});
+		waitFor("the planner to fade away", 10, client -> app().leaving() == null);
+		check(opensWithRightShift(), "The planner does not open again");
+		clickPlanner("nav:settings");
+		reveal("~animations");
+		clickPlanner("animations");
+		check(!io.github.verplent.skyblockplanner.Motion.on(), "The animations were not turned off");
+		close();
+		check(app().leaving() == null, "The planner fades away without animations");
+	}
+
+	private static double opened() {
+		return Minecraft.getInstance().gui.screen() instanceof PlannerScreen screen ? screen.opened() : 0;
 	}
 
 	// ---- Helpers ----

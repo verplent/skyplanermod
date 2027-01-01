@@ -77,6 +77,10 @@ public final class PlannerClient implements ClientModInitializer {
 							openOverlays = true;
 							return 1;
 						}))
+						.then(LiteralArgumentBuilder.<FabricClientCommandSource>literal("debug").executes(context -> {
+							Debug.toggle();
+							return 1;
+						}))
 						.then(RequiredArgumentBuilder.<FabricClientCommandSource, String>argument("item", StringArgumentType.greedyString())
 								.executes(context -> openNextTick(StringArgumentType.getString(context, "item")))));
 			}

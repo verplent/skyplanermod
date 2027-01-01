@@ -462,7 +462,7 @@ final class DyePage {
 
 		// All pieces, or one of the four slots.
 		Rectangle all = new Rectangle(x, y, w, px(36));
-		ui.box(x, y, w, all.height, px(9), s.overContent(all) ? HOVER : SURFACE, selected == ALL ? ACCENT : EDGE);
+		ui.box(x, y, w, all.height, px(9), s.glow(all, SURFACE, HOVER), selected == ALL ? ACCENT : EDGE);
 		ui.text("All pieces", x + (w - ui.textWidth("All pieces", 13, Weight.MEDIUM)) / 2, (int) all.getCenterY(), 13, Weight.MEDIUM, TEXT);
 		s.next.add(new Control("~dye-slot:all", all, () -> selected = ALL));
 		y += all.height + px(8);
@@ -474,7 +474,7 @@ final class DyePage {
 			Slot slot = saved.slots.get(i);
 			Piece piece = data().pieces.get(slot.id);
 			Rectangle place = new Rectangle(x + i % 2 * (cellW + gap), y + i / 2 * (cellH + gap), cellW, cellH);
-			ui.box(place.x, place.y, cellW, cellH, px(9), s.overContent(place) ? HOVER : SURFACE, selected == i ? ACCENT : EDGE);
+			ui.box(place.x, place.y, cellW, cellH, px(9), s.glow(place, SURFACE, HOVER), selected == i ? ACCENT : EDGE);
 			Worn now = worn(i, System.currentTimeMillis());
 			String color = now == null ? null : now.color() != null ? now.color() : now.look().startsWith("#") ? now.look() : null;
 			ui.box(place.x + px(10), place.y + (cellH - px(24)) / 2, px(24), px(24), px(6), color == null ? 0xFF2A2A2F : rgb(color), 0x55FFFFFF);
@@ -587,7 +587,7 @@ final class DyePage {
 			Ui ui = s.ui;
 			boolean on = true;
 			for (Piece piece : armor.pieces) if (piece != null && !saved.slots.get(piece.slot).id.equals(piece.id)) on = false;
-			ui.box(cx, cy, cw, cellH, px(9), s.overContent(place) ? HOVER : SURFACE, on ? ACCENT : EDGE);
+			ui.box(cx, cy, cw, cellH, px(9), s.glow(place, SURFACE, HOVER), on ? ACCENT : EDGE);
 			thumb(armor.pieces.stream().map(piece -> piece == null ? null : piece.look).toList(), only, cx + (cw - px(66)) / 2, cy + px(6), px(66), px(78));
 			label(armor.name, cx, cy + px(107), cw);
 			return cy + cellH;
@@ -614,7 +614,7 @@ final class DyePage {
 			s.next.add(new Control("~dye-skin:" + skin.id, place, () -> wear(skin)));
 			if (!seen(cy, cellH)) return cy + cellH;
 			Ui ui = s.ui;
-			ui.box(cx, cy, cw, cellH, px(9), s.overContent(place) ? HOVER : SURFACE, skin.id.equals(helmet.skin) ? ACCENT : EDGE);
+			ui.box(cx, cy, cw, cellH, px(9), s.glow(place, SURFACE, HOVER), skin.id.equals(helmet.skin) ? ACCENT : EDGE);
 			thumb(Arrays.asList(skin.look, null, null, null), 0, cx + (cw - px(66)) / 2, cy + px(6), px(66), px(78));
 			label(skin.name, cx, cy + px(107), cw);
 			String on = data().pieces.get(skin.helmets.contains(helmet.id) ? helmet.id : skin.helmets.getFirst()).name;
@@ -643,7 +643,7 @@ final class DyePage {
 			if (!seen(cy, cellH)) return cy + cellH;
 			Ui ui = s.ui;
 			boolean on = !able.isEmpty() && able.stream().allMatch(slot -> slot.dye.equals(dye.name));
-			ui.box(cx, cy, cw, cellH, px(9), !able.isEmpty() && s.overContent(place) ? HOVER : SURFACE, on ? ACCENT : EDGE);
+			ui.box(cx, cy, cw, cellH, px(9), able.isEmpty() ? SURFACE : s.glow(place, SURFACE, HOVER), on ? ACCENT : EDGE);
 			ui.box(cx + px(10), cy + (cellH - px(24)) / 2, px(24), px(24), px(6), rgb(colorAt(dye, 0, time)), 0x55FFFFFF);
 			int alpha = able.isEmpty() ? 0x8C000000 : 0xFF000000;
 			ui.text(ui.cut(dye.name, cw - px(52), 13, Weight.MEDIUM), cx + px(44), cy + px(18), 13, Weight.MEDIUM, TEXT & 0xFFFFFF | alpha);

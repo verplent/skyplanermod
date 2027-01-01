@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,12 @@ final class Theme {
 		if (to == null) return color;
 		int alpha = (color >>> 24) * (to >>> 24) / 255;
 		return alpha << 24 | to & 0xFFFFFF;
+	}
+
+	/** The color between two Ember colors, for something that changes from one to the other. */
+	static int mix(int from, int to, double part) {
+		// At the ends it stays an Ember color, which is changed when it is drawn.
+		return part <= 0 ? from : part >= 1 ? to : Motion.mix(map(from), map(to), part);
 	}
 
 	private static Map<Integer, Integer> tones(int neutral, int accent, int light, int onAccent) {

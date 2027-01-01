@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.verplent.skyblockplanner.client.Overlays.Kind;
 import java.awt.Rectangle;
@@ -14,7 +15,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /** The settings of the overlays. Shows all of them over the game, to drag them around, and a panel for the rest. */
-final class OverlayScreen extends Screen {
+final class OverlayScreen extends Screen implements PlannerApp.Leaving {
 	/** Something in the panel to click on. The action gets how far to the right it was clicked, from 0 to 1. */
 	private record Control(String name, Rectangle place, boolean slider, DoubleConsumer action) {
 	}
@@ -29,6 +30,10 @@ final class OverlayScreen extends Screen {
 	/** How far the user has moved the panel away from the middle. */
 	private int movedX;
 	private int movedY;
+	private final Motion motion = new Motion();
+	/** How far the panel has opened, from 0 to 1. */
+	private double opened;
+	private boolean closing;
 	private double mouseX;
 	private double mouseY;
 	/** What the mouse holds: a slider, an overlay or the panel. */
@@ -50,6 +55,29 @@ final class OverlayScreen extends Screen {
 	@Override
 	public boolean isPauseScreen() {
 		return false;
+	}
+
+	@Override
+	protected void init() {
+		closing = false;
+	}
+
+	@Override
+	public void removed() {
+		closing = true;
+		mouseX = mouseY = -1;
+		app.leave(this);
+	}
+
+	@Override
+	public boolean drawLeaving(Ui ui) {
+		drawPanel(ui);
+		return opened > 0;
+	}
+
+	@Override
+	public double opened() {
+		return opened;
 	}
 
 	@Override
@@ -77,7 +105,9 @@ final class OverlayScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {
 		super.extractRenderState(graphics, x, y, delta);
+		long start = System.nanoTime();
 		Ui ui = new Ui(graphics);
+		app.motion.frame(System.nanoTime());
 		places.put(Kind.PINS, pins.drawPins(ui, true));
 		places.put(Kind.TIMER, app.drawTimer(ui, true, -1, -1));
 		places.put(Kind.NOTES, app.drawNotes(ui, true, -1, -1));
@@ -92,10 +122,13 @@ final class OverlayScreen extends Screen {
 			ui.outline(place, kind == marked ? Ui.ACCENT : 0x80FFFFFF);
 		}
 		drawPanel(ui);
+		Debug.draw(ui, app, start);
 		ui.end();
 	}
 
 	private void drawPanel(Ui ui) {
+		motion.frame(System.nanoTime());
+		opened = Motion.approach(opened, closing ? 0 : 1, motion.passed() / (closing ? PlannerScreen.CLOSE : PlannerScreen.OPEN));
 		int pad = ui.px(18);
 		int row = ui.px(36);
 		int w = ui.px(608);
@@ -105,6 +138,7 @@ final class OverlayScreen extends Screen {
 		int x = (ui.width - w) / 2 + movedX;
 		int y = (ui.height - h) / 2 + movedY;
 		panel = new Rectangle(x, y, w, h);
+		if (opened < 1) ui.layer(Motion.out(opened), 0, ui.px(16) * (1 - Motion.out(opened)), 0.9 + 0.1 * Motion.back(opened), panel.getCenterX(), panel.getCenterY());
 		ui.box(x, y, w, h, ui.px(12), Ui.CARD, Ui.EDGE);
 
 		List<Control> next = new ArrayList<>();
@@ -147,6 +181,7 @@ final class OverlayScreen extends Screen {
 		middle += row + ui.px(4);
 		ui.text("Drag the overlays to move them. This box can be dragged too.", left, middle, 12, false, Ui.MUTED);
 		button(ui, next, "done", "Done", right, middle, this::onClose);
+		if (ui.layered()) ui.endLayer();
 		controls = next;
 	}
 
@@ -156,8 +191,9 @@ final class OverlayScreen extends Screen {
 		int y = middle - h / 2;
 		int gap = ui.px(3);
 		int knob = h - 2 * gap;
-		ui.round(x, y, w, h, h / 2, on ? Ui.ACCENT : 0xFF45454C);
-		ui.round(on ? x + w - gap - knob : x + gap, y + gap, knob, knob, knob / 2, Ui.TEXT);
+		double way = Motion.both(motion.toward(name, on ? 1 : 0, 160, on ? 1 : 0));
+		ui.round(x, y, w, h, h / 2, Theme.mix(0xFF45454C, Ui.ACCENT, way));
+		ui.round(x + gap + (int) Math.round((w - 2 * gap - knob) * way), y + gap, knob, knob, knob / 2, Ui.TEXT);
 		next.add(new Control(name, new Rectangle(x, y, w, h), false, part -> action.run()));
 	}
 
@@ -180,7 +216,7 @@ final class OverlayScreen extends Screen {
 		int w = ui.textWidth(text, 12, true) + ui.px(20);
 		int h = ui.px(26);
 		Rectangle place = new Rectangle(right - w, middle - h / 2, w, h);
-		ui.box(place.x, place.y, w, h, ui.px(7), 0xFF2A2A2E, place.contains(mouseX, mouseY) ? Ui.ACCENT : 0xFF434348);
+		ui.box(place.x, place.y, w, h, ui.px(7), 0xFF2A2A2E, Theme.mix(0xFF434348, Ui.ACCENT, motion.glow("lit:" + name, place.contains(mouseX, mouseY), 110)));
 		ui.text(text, place.x + ui.px(10), middle, 12, true, Ui.TEXT);
 		next.add(new Control(name, place, false, part -> action.run()));
 	}

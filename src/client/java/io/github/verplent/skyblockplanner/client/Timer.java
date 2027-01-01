@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
@@ -141,7 +142,7 @@ final class Timer {
 	void draw(Ui ui, Rectangle place, int background, boolean shadow, double mouseX, double mouseY) {
 		List<Control> next = new ArrayList<>();
 		int pad = ui.px(16);
-		ui.round(place.x, place.y, place.width, place.height, ui.px(12), ringing() ? 0xF0A0401A : background);
+		ui.round(place.x, place.y, place.width, place.height, ui.px(12), ringing() ? ringColor() : background);
 		int seconds = (int) Math.ceil(remaining());
 		String[] parts = {Integer.toString(seconds / 3600), String.format("%02d", seconds / 60 % 60), String.format("%02d", seconds % 60)};
 		int x = place.x + pad;
@@ -170,6 +171,13 @@ final class Timer {
 		ui.round(place.x + pad, place.y + place.height - pad - bar, barWidth, bar, bar / 2, 0x40FFFFFF);
 		if (share > 0) ui.round(place.x + pad, place.y + place.height - pad - bar, Math.max(bar, (int) (barWidth * share)), bar, bar / 2, Ui.ACCENT);
 		controls = next;
+	}
+
+	/** It pulses with every beep. */
+	private int ringColor() {
+		if (!Motion.on()) return 0xF0A0401A;
+		double part = Math.clamp((nextBeep - System.currentTimeMillis()) / (double) BEEP_MILLIS, 0, 1);
+		return Theme.mix(0xF0A0401A, 0xF0FF8B38, 0.6 * part * part);
 	}
 
 	private static int button(Ui ui, List<Control> next, String name, String text, int x, int y, boolean main, double mouseX, double mouseY) {

@@ -34,6 +34,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **Your player** in the settings is the desktop planner's profile sync: the planner loads your SkyBlock profile every 5 minutes, through the same player service, and then also counts what is in your ender chest, backpacks, vault and sacks, your essence and your pets. Your Forge shows on the Overview. Each sync also fills in your skill, Slayer and dungeon levels, collections, attribute shards and cleared floors on the skill pages, ticks the trails for what you own (gear, accessories, pets at level 100, HOTM perks, collection tiers), and ticks museum donations that the items themselves still mark. Without a saved player it uses the name you play with. **Remove player** turns it off.
 - **Notifications** are the desktop planner's: a pop-up before an event of the calendar starts, 0 to 60 minutes ahead, and when an item in your Forge is done. Turn each event on or off, and the sound. Price alerts follow the same switch. Open them from the settings or the Event calendar.
 - **The themes** of the desktop planner are in the settings: Ember, Burgundy and Glass. Glass makes the planner see-through, so the game shows behind it, with its opacity and color.
+- **Animations**: the planner opens, closes and moves smoothly, and so do the pop-ups, the timer and the pinned items. An item that you collect lights up in the pins. **Animations** in the settings turns all of it off.
 - **Escape** closes the planner.
 - **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
 - **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.
@@ -65,6 +66,8 @@ You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` ma
 ./gradlew :26.3:runClientGameTest
 ./gradlew :26.3:runLoaderGameTest
 ```
+
+`/sp debug` shows the version, what the mod costs per frame and how far its animations are. `./gradlew -Pdebug build` makes jars that show it from the start. `SKYBLOCK_PLANNER_ANIMATIONS=1 ./gradlew :26.3:runClientGameTest` only tests the animations.
 
 `SKYBLOCK_PLANNER_FRAMES=1 ./gradlew :26.3:runClientGameTest` measures instead what the overlays and each page of the planner add to a frame (`FrameTimes`). Draw several rectangles or corners as one with `Shapes`, because the game compares every single thing on the screen with all others.
 

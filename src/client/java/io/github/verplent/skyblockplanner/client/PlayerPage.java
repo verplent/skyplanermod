@@ -315,7 +315,7 @@ final class PlayerPage {
 			int bw = ui.textWidth(option[1], 14, Weight.MEDIUM) + px(28);
 			Rectangle place = new Rectangle(at, y, bw, h);
 			boolean on = option[0].equals(pressed);
-			ui.box(at, y, bw, h, px(9), s.overContent(place) ? HOVER : SURFACE, on ? ACCENT : EDGE);
+			ui.box(at, y, bw, h, px(9), s.glow(place, SURFACE, HOVER), on ? ACCENT : EDGE);
 			ui.text(option[1], at + px(14), y + h / 2, 14, Weight.MEDIUM, on ? COUNT : TEXT);
 			s.next.add(new Control(prefix + option[0], place, () -> choose.accept(option[0])));
 			at += bw + px(6);
@@ -366,7 +366,7 @@ final class PlayerPage {
 				boolean open = openGroups.contains(key);
 				Rectangle head = new Rectangle(left, at, inner, px(36));
 				ui.text((open ? "▾ " : "▸ ") + GROUP_NAMES.getOrDefault(row.name(), words(row.name())), left, at + px(18), 14, Weight.REGULAR,
-						s.overContent(head) ? TITLE : TEXT);
+						s.glow(head, TEXT, TITLE));
 				String total = shortNumber(row.total());
 				int totalX = left + inner - Math.max(px(68), ui.textWidth(total, 15, Weight.BOLD));
 				ui.text(total, left + inner - ui.textWidth(total, 15, Weight.BOLD), at + px(18), 15, Weight.BOLD, TEXT);
@@ -494,7 +494,7 @@ final class PlayerPage {
 			return;
 		}
 		int color = mcColor(item.name());
-		ui.box(x, y, size, size, px(7), s.overContent(place) ? 0xFF1C1C20 : 0xFF131315, color & 0x00FFFFFF | 0x73000000);
+		ui.box(x, y, size, size, px(7), s.glow(place, 0xFF131315, 0xFF1C1C20), color & 0x00FFFFFF | 0x73000000);
 		Library.Entry found = item.id() == null ? null : s.library.get(item.id());
 		int icon = found != null ? found.icon() : iconOf("BOOK", null);
 		ui.icon(icon, x + (size - px(30)) / 2, y + (size - px(30)) / 2, px(30));
@@ -627,7 +627,7 @@ final class PlayerPage {
 		Rectangle place = new Rectangle(x, y, w, h);
 		String id = Inspect.petId(pet.type(), pet.tier(), s.library);
 		Library.Entry found = s.library.get(id);
-		ui.box(x, y, w, h, px(9), found != null && s.overContent(place) ? HOVER : SURFACE, EDGE);
+		ui.box(x, y, w, h, px(9), found == null ? SURFACE : s.glow(place, SURFACE, HOVER), EDGE);
 		if (found != null) ui.icon(found.icon(), x + px(12), y + (h - px(32)) / 2, px(32));
 		int textX = x + px(12) + px(32) + px(10);
 		int tagW = pet.active() ? ui.textWidth("Active", 11, Weight.BOLD) + px(14) : 0;
@@ -688,7 +688,7 @@ final class PlayerPage {
 			String label = profileLabel(shown.profile());
 			int selectW = ui.textWidth(label, 14, Weight.REGULAR) + px(44);
 			Rectangle select = new Rectangle(mark.x - px(8) - selectW, middle - px(19), selectW, px(38));
-			ui.box(select.x, select.y, selectW, select.height, px(9), s.overContent(select) ? HOVER : SURFACE, choicesOpen ? ACCENT : EDGE);
+			ui.box(select.x, select.y, selectW, select.height, px(9), s.glow(select, SURFACE, HOVER), choicesOpen ? ACCENT : EDGE);
 			ui.text(label, select.x + px(10), middle, 14, Weight.REGULAR, TEXT);
 			ui.text("▾", select.x + selectW - px(22), middle, 14, Weight.REGULAR, MUTED);
 			s.next.add(new Control("~player-profile", select, () -> choicesOpen = !choicesOpen));
@@ -841,7 +841,7 @@ final class PlayerPage {
 		int barY = y + px(22);
 		int barH = px(6);
 		ui.round(textX, barY, textW, barH, barH / 2, 0xFF2A2A2F);
-		if (level.part() > 0) ui.round(textX, barY, Math.max(barH, (int) (textW * Math.min(1, level.part()))), barH, barH / 2, level.max() ? GOLD : ACCENT);
+		if (level.part() > 0) ui.round(textX, barY, Math.max(barH, (int) (textW * Math.min(1, level.part()) * s.ui.filled)), barH, barH / 2, level.max() ? GOLD : ACCENT);
 		int end = barY + barH + px(4);
 		if (under != null) {
 			for (String part : ui.wrap(under, textW, 12, Weight.REGULAR)) {
@@ -1097,7 +1097,7 @@ final class PlayerPage {
 				if (found.isEmpty()) continue;
 				boolean open = openGroups.contains(group.name());
 				Rectangle head = new Rectangle(left, at, inner, px(36));
-				ui.text((open ? "▾ " : "▸ ") + group.name(), left, at + px(18), 14, Weight.REGULAR, s.overContent(head) ? TITLE : TEXT);
+				ui.text((open ? "▾ " : "▸ ") + group.name(), left, at + px(18), 14, Weight.REGULAR, s.glow(head, TEXT, TITLE));
 				String count = found.size() + " / " + group.items().size();
 				ui.text(count, left + inner - ui.textWidth(count, 15, Weight.BOLD), at + px(18), 15, Weight.BOLD, TEXT);
 				s.next.add(new Control("~collection:" + group.name(), head, () -> {

@@ -690,7 +690,7 @@ final class ExtraPage {
 
 	private void bar(int x, int y, int w, double share) {
 		s.ui.round(x, y, w, px(8), px(4), 0xFF2A2A2E);
-		int fill = (int) Math.round(w * Math.clamp(share, 0, 1));
+		int fill = (int) Math.round(w * Math.clamp(share, 0, 1) * s.ui.filled);
 		if (fill > 0) s.ui.round(x, y, Math.max(px(8), fill), px(8), px(4), ACCENT);
 	}
 
@@ -701,7 +701,7 @@ final class ExtraPage {
 		int h = px(66);
 		Rectangle place = new Rectangle(x, y, w, h);
 		boolean on = saved.museumCategory.equals(id);
-		ui.box(x, y, w, h, px(10), s.overContent(place) ? HOVER : CARD, on ? ACCENT : EDGE);
+		ui.box(x, y, w, h, px(10), s.glow(place, CARD, HOVER), on ? ACCENT : EDGE);
 		int textX = x + px(12);
 		for (String icon : CATEGORY_ICONS.getOrDefault(id, List.of())) {
 			int index = entryIcon(icon);
@@ -1007,7 +1007,7 @@ final class ExtraPage {
 			int h = px(58);
 			Rectangle place = new Rectangle(x, y, w, h);
 			boolean ready = slot.end() > 0 && slot.end() <= now;
-			ui.box(x, y, w, h, px(9), s.overContent(place) ? HOVER : SURFACE, ready ? 0xFF4FBF6A : EDGE);
+			ui.box(x, y, w, h, px(9), s.glow(place, SURFACE, HOVER), ready ? 0xFF4FBF6A : EDGE);
 			io.github.verplent.skyblockplanner.PlannerData.Item item = PlannerClient.data().items().get(slot.name());
 			if (item != null && item.icon() >= 0) ui.icon(item.icon(), x + px(10), y + (h - px(28)) / 2, px(28));
 			int tx = x + px(48);
@@ -1087,7 +1087,7 @@ final class ExtraPage {
 		};
 		kit.textBox("task", "Add a task…", newTask, x, y, w - plusW - px(8), value -> newTask = value, add, 280);
 		Rectangle plus = new Rectangle(x + w - plusW, y, plusW, px(41));
-		ui.round(plus.x, plus.y, plus.width, plus.height, px(9), s.overContent(plus) ? 0xFFFFA05C : ACCENT);
+		ui.round(plus.x, plus.y, plus.width, plus.height, px(9), s.glow(plus, ACCENT, 0xFFFFA05C));
 		ui.text("+", plus.x + (plusW - ui.textWidth("+", 18, Weight.BOLD)) / 2, (int) plus.getCenterY(), 18, Weight.BOLD, 0xFF1B1209);
 		s.next.add(new Control("~task:add", plus, add));
 		y += px(41) + px(10);
