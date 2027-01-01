@@ -430,9 +430,13 @@ final class MyPlayer {
 
 	int forgeSlotCount() {
 		Synced now = current();
-		if (now == null || now.forge == null) return 0;
-		int used = now.forge.items.stream().mapToInt(Forged::slot).max().orElse(0);
-		return Math.max(Math.min(MOST_SLOTS, now.forge.tier), used);
+		return now == null || now.forge == null ? 0 : slotCount(now.forge);
+	}
+
+	/** How many slots the player has: one for each tier of the Heart of the Mountain, or more if more are in use. */
+	static int slotCount(Forge forge) {
+		int used = forge.items.stream().mapToInt(Forged::slot).max().orElse(0);
+		return Math.max(Math.min(MOST_SLOTS, forge.tier), used);
 	}
 
 	static long termStart(long now) {

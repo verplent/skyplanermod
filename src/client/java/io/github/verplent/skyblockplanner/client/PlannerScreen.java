@@ -107,6 +107,8 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 	private static final double UNFOLD = 140;
 	private static final double PRESS = 380;
 	private static final double CHOOSE = 220;
+	/** How long a group of the side menu takes to open or close. */
+	private static final double FOLD = 200;
 	private static final double SCROLL = 55;
 	private static final double FILL = 650;
 	/** After this, nothing of a new page moves any more. */
@@ -747,15 +749,7 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		y = extraEntry("values", x, y, w);
 		y = navHeading("Dyes & skins", x, y);
 		y = extraEntry("dye", x, y, w);
-		y = navHeading("Mining", x, y);
-		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
-		y = extraEntry("nucleus", x, y, w);
-		y = recipeMenu(x, y, w);
-		for (String key : trailPage.menu()) {
-			// The calendar is at the top, because it is not only about mining.
-			if (key.equals("calendar")) continue;
-			y = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), page == Page.TRAIL && trailPage.selected(key, trail), () -> openTrail(key), x, y, w);
-		}
+		y = miningMenu(x, y + ui.px(14), w);
 		y = navHeading("In the game", x, y);
 		y = navEntry("timer", "Event calendar", "Timer: " + (app.timer().open() ? "on" : "off"), false, () -> app.timer().toggleOpen(), x, y, w);
 		y = navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
@@ -777,6 +771,53 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 			int thumb = Math.max(ui.px(30), track * sideList.height / (sideList.height + sideMax));
 			ui.round(window.x + side - ui.px(8), sideList.y + ui.px(4) + (int) ((track - thumb) * sideScroll / sideMax), ui.px(4), thumb, ui.px(2), 0x40FFFFFF);
 		}
+	}
+
+	/** Whether the Mining group of the side menu is open, and how tall its entries were in the last frame. */
+	private boolean miningOpen;
+	private int miningHeight;
+
+	boolean miningOpen() {
+		return miningOpen;
+	}
+
+	/** Whether the entries of a group are drawn: smaller and further in. */
+	private boolean inGroup;
+
+	/** All pages about mining, behind one entry that opens and closes. */
+	private int miningMenu(int x, int y, int w) {
+		// While it is closed, it is lit for the page inside it.
+		boolean inside = page == Page.HOTM || page == Page.TRAIL && !"calendar".equals(trail) || page == Page.EXTRA && "nucleus".equals(extra);
+		int middle = y + ui.px(18);
+		y = navEntry("mining", "Mining", "Mining", inside && !miningOpen, () -> miningOpen = !miningOpen, x, y, w);
+		ui.text(miningOpen ? "▾" : "▸", x + w - ui.px(22), middle, 14, Weight.MEDIUM, MUTED);
+		double part = Motion.both(motion.glow("mining-menu", miningOpen, FOLD));
+		if (part <= 0) return y;
+		int shown = (int) Math.round(miningHeight * part);
+		if (part < 1) ui.scissor(window.x, y, topBar.x - window.x, Math.max(1, shown));
+		List<Control> others = next;
+		next = new ArrayList<>();
+		inGroup = true;
+		int end = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", miningOpen && page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
+		end = navEntry("nucleus", "Nucleus Calculator", "Nucleus Calculator", miningOpen && page == Page.EXTRA && "nucleus".equals(extra), () -> openExtra("nucleus"), x, end, w);
+		end = recipeMenu(x, end, w);
+		for (String key : trailPage.menu()) {
+			// The calendar is at the top, because it is not only about mining.
+			if (key.equals("calendar")) continue;
+			end = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), miningOpen && page == Page.TRAIL && trailPage.selected(key, trail), () -> openTrail(key), x, end, w);
+		}
+		inGroup = false;
+		List<Control> entries = next;
+		next = others;
+		miningHeight = end - y;
+		if (part >= 1) {
+			next.addAll(entries);
+			return end;
+		}
+		ui.endScissor();
+		Rectangle clip = new Rectangle(window.x, y, topBar.x - window.x, shown);
+		for (Control control : entries) if (clip.intersects(control.place)) next.add(new Control(control.name, control.place.intersection(clip), control.action));
+		return y + shown;
 	}
 
 	/** Which parts of the Recipes menu are open: "" for the menu, else a category. */
@@ -855,8 +896,11 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		double part = sideEntered(y);
 		if (part < 1) ui.layer(part, -ui.px(18) * (1 - part), 0);
 		if (lit > 0) ui.round(x, y, w, h, ui.px(9), Motion.fade(0xFF1E1E21, lit));
-		ui.icon(library.navIcon(icon), x + ui.px(11), y + (h - ui.px(22)) / 2, ui.px(22));
-		ui.text(ui.cut(text, w - ui.px(54), 14, Weight.MEDIUM), x + ui.px(44), y + h / 2, 14, Weight.MEDIUM, selected ? 0xFFFFFFFF : NAV);
+		int size = ui.px(inGroup ? 18 : 22);
+		int textX = ui.px(inGroup ? 48 : 44);
+		int textSize = inGroup ? 13 : 14;
+		ui.icon(library.navIcon(icon), x + ui.px(inGroup ? 22 : 11), y + (h - size) / 2, size);
+		ui.text(ui.cut(text, w - textX - ui.px(6), textSize, Weight.MEDIUM), x + textX, y + h / 2, textSize, Weight.MEDIUM, selected ? 0xFFFFFFFF : NAV);
 		if (part < 1) ui.endLayer();
 		next.add(new Control("nav:" + name, place, action));
 		return y + h + ui.px(2);

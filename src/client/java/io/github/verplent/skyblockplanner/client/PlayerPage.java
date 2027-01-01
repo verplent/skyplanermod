@@ -290,6 +290,7 @@ final class PlayerPage {
 		y = switch (tab) {
 			case "items" -> itemsTab(x, y, w);
 			case "pets" -> petsTab(x, y, w);
+			case "forge" -> forgeTab(x, y, w);
 			default -> statsTab(x, y, w);
 		};
 		if (!s.ui.dry && tip != null && !choicesOpen) {
@@ -300,7 +301,7 @@ final class PlayerPage {
 		return y;
 	}
 
-	private static final String[][] TABS = {{"stats", "Stats"}, {"items", "Items"}, {"pets", "Pets"}};
+	private static final String[][] TABS = {{"stats", "Stats"}, {"items", "Items"}, {"pets", "Pets"}, {"forge", "Forge"}};
 
 	private int tabs(int x, int y) {
 		return chips(TABS, tab, "~tab:", id -> tab = id, x, y);
@@ -648,6 +649,31 @@ final class PlayerPage {
 			ui.text("Active", tx + px(7), y + h / 2, 11, Weight.BOLD, COUNT);
 		}
 		if (found != null) s.next.add(new Control("~pet:" + index, place, () -> s.openEntry(found.id())));
+		return y + h;
+	}
+
+	// ---- Forge tab ----
+
+	/** What the player has in their Forge, slot by slot, and when it is done. */
+	private int forgeTab(int x, int y, int w) {
+		MyPlayer.Forge forge = MyPlayer.forge(member(), shown.trees(), data);
+		List<MyPlayer.Slot> used = MyPlayer.slots(forge, PlannerClient.data(), Election.perks(), MyPlayer.termStart(System.currentTimeMillis()));
+		int count = Math.max(MyPlayer.slotCount(forge), used.size());
+		return panel("Forge", used.size() + " / " + count + " slots in use", x, y, w, top -> {
+			int left = x + px(20);
+			int inner = w - px(40);
+			if (used.isEmpty() && forge.tier < 2) return paragraph(shown.player().name() + " has nothing in the Forge. It unlocks with Heart of the Mountain 2.", left, top, inner, 12, MUTED);
+			int at = s.kit.grid(count, 280, left, top, inner, (i, cx, cy, cw) -> i < used.size() ? s.kit.forged(used.get(i), cx, cy, cw) : emptySlot(cx, cy, cw));
+			// When the profile was loaded is at the top of the page.
+			if (forge.quickForge == 0) return at;
+			return s.kit.small("Quick Forge " + forge.quickForge + " makes it " + Library.number(MyPlayer.quickForge(forge.quickForge)) + "% faster.", left, at + px(10), inner);
+		});
+	}
+
+	private int emptySlot(int x, int y, int w) {
+		int h = px(58);
+		s.ui.box(x, y, w, h, px(9), CARD, EDGE);
+		s.ui.text("Empty slot", x + px(48), y + h / 2, 13, Weight.REGULAR, MUTED);
 		return y + h;
 	}
 

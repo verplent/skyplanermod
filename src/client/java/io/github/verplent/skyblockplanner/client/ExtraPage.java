@@ -1002,25 +1002,7 @@ final class ExtraPage {
 		String count = slots.size() + " / " + me.forgeSlotCount() + " slots in use";
 		ui.text(count, x + w - ui.textWidth(count, 12, Weight.REGULAR), y + px(10), 12, Weight.REGULAR, MUTED);
 		y += px(30);
-		long now = System.currentTimeMillis();
-		for (MyPlayer.Slot slot : slots) {
-			int h = px(58);
-			Rectangle place = new Rectangle(x, y, w, h);
-			boolean ready = slot.end() > 0 && slot.end() <= now;
-			ui.box(x, y, w, h, px(9), s.glow(place, SURFACE, HOVER), ready ? 0xFF4FBF6A : EDGE);
-			io.github.verplent.skyblockplanner.PlannerData.Item item = PlannerClient.data().items().get(slot.name());
-			if (item != null && item.icon() >= 0) ui.icon(item.icon(), x + px(10), y + (h - px(28)) / 2, px(28));
-			int tx = x + px(48);
-			ui.text(ui.cut(slot.name(), w - px(58), 14, Weight.BOLD), tx, y + px(16), 14, Weight.BOLD, TEXT);
-			String when = slot.end() == 0 ? "Forge time unknown" : ready ? "Ready to collect" : Notifications.until(slot.end() - now).substring(3) + " left · " + TrailPage.date(slot.end());
-			ui.text(ui.cut(when, w - px(58), 12, Weight.REGULAR), tx, y + px(34), 12, Weight.REGULAR, ready ? 0xFF79EB95 : MUTED);
-			if (!ready && slot.end() > 0) {
-				double part = Math.clamp((now - slot.start()) / (double) (slot.end() - slot.start()), 0, 1);
-				kit.bar(tx, y + px(46), w - px(58), px(4), part);
-			}
-			if (item != null) s.next.add(new Control("~forge:" + slot.slot(), place, () -> s.openItem(slot.name())));
-			y += h + px(6);
-		}
+		for (MyPlayer.Slot slot : slots) y = kit.forged(slot, x, y, w) + px(6);
 		MyPlayer.Synced synced = me.current();
 		String note = slots.isEmpty() ? "Nothing is in the forge." : synced == null ? "" : "From your profile at " + Notifications.clock(synced.at) + ". Changes in the game show up after the next sync.";
 		return note.isEmpty() ? y : kit.small(note, x, y + px(4), w);

@@ -470,6 +470,28 @@ final class Kit {
 		if (filled > 0) ui.round(x, y, Math.max(filled, h), h, h / 2, ACCENT);
 	}
 
+	/** An item in a Forge: what it is, and how long it still takes. A click opens the item. */
+	int forged(MyPlayer.Slot slot, int x, int y, int w) {
+		Ui ui = s.ui;
+		long now = System.currentTimeMillis();
+		int h = px(58);
+		Rectangle place = new Rectangle(x, y, w, h);
+		boolean ready = slot.end() > 0 && slot.end() <= now;
+		io.github.verplent.skyblockplanner.PlannerData.Item item = PlannerClient.data().items().get(slot.name());
+		ui.box(x, y, w, h, px(9), item == null ? SURFACE : s.glow(place, SURFACE, HOVER), ready ? 0xFF4FBF6A : EDGE);
+		if (item != null && item.icon() >= 0) ui.icon(item.icon(), x + px(10), y + (h - px(28)) / 2, px(28));
+		int tx = x + px(48);
+		ui.text(ui.cut(slot.name(), w - px(58), 14, Weight.BOLD), tx, y + px(16), 14, Weight.BOLD, TEXT);
+		String when = slot.end() == 0 ? "Forge time unknown" : ready ? "Ready to collect" : Notifications.until(slot.end() - now).substring(3) + " left · " + TrailPage.date(slot.end());
+		ui.text(ui.cut(when, w - px(58), 12, Weight.REGULAR), tx, y + px(34), 12, Weight.REGULAR, ready ? 0xFF79EB95 : MUTED);
+		if (!ready && slot.end() > 0) {
+			double part = Math.clamp((now - slot.start()) / (double) (slot.end() - slot.start()), 0, 1);
+			bar(tx, y + px(46), w - px(58), px(4), part);
+		}
+		if (item != null) s.next.add(new Control("~forge:" + slot.slot(), place, () -> s.openItem(slot.name())));
+		return y + h;
+	}
+
 	/** Cells side by side, at least min pixels wide, like the desktop's grid. Returns where the last row ends. */
 	int grid(int count, int min, int x, int y, int w, Cell cell) {
 		int gap = px(8);

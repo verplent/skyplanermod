@@ -112,6 +112,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			timed("guidePages", this::guidePages);
 			timed("trailPages", this::trailPages);
 			timed("dyeAndCalculator", this::dyeAndCalculator);
+			timed("miningMenu", this::miningMenu);
 			timed("recipeMenu", this::recipeMenu);
 			timed("extraPages", this::extraPages);
 			timed("petPages", this::petPages);
@@ -383,6 +384,18 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check("96000".equals(context.computeOnClient(client -> client.keyboardHandler.getClipboard())), "Enter did not copy the result");
 		context.runOnClient(client -> screen().setQuery(""));
 		check(context.computeOnClient(client -> screen().calculation()) == null, "An empty search still calculates");
+	}
+
+	/** One click on Mining shows its pages, another one hides them. */
+	private void miningMenu() {
+		if (context.computeOnClient(client -> screen().miningOpen())) clickPlanner("nav:mining");
+		settle();
+		check(!screen().controlNames().contains("nav:hotm"), "The closed Mining group still shows its pages");
+		shot("menu-mining-closed");
+		clickPlanner("nav:mining");
+		settle();
+		shot("menu-mining-open");
+		check(screen().controlNames().containsAll(List.of("nav:hotm", "nav:nucleus", "nav:recipes", "nav:trail:speed")), "The Mining group did not open: " + screen().controlNames());
 	}
 
 	private void recipeMenu() {
@@ -870,6 +883,14 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			clickPlanner("pet:0");
 			check(screen().page() == PlannerScreen.Page.DETAIL, "The pet did not open its page: " + screen().page());
 			clickPlanner("nav:player");
+			// The Forge: two Golden Plates, and the empty slots.
+			clickPlanner("tab:forge");
+			settle();
+			shot("player-forge");
+			check(screen().controlNames().containsAll(List.of("~forge:1", "~forge:2")), "The forge is not shown: " + screen().controlNames());
+			clickPlanner("forge:2");
+			check(screen().page() == PlannerScreen.Page.ITEM, "The forged item did not open: " + screen().page());
+			clickPlanner("nav:player");
 			clickPlanner("tab:stats");
 			reveal("~player-mark");
 			clickPlanner("player-mark");
@@ -1350,6 +1371,13 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		// A click counts at once, also while the page before it still moves.
 		clickPlanner("nav:settings");
 		check(screen().page() == PlannerScreen.Page.SETTINGS, "The settings did not open");
+		miningMenu();
+		clickPlanner("nav:hotm");
+		clickPlanner("nav:mining");
+		settle();
+		shot("animations-mining-closed");
+		check(!screen().controlNames().contains("nav:hotm"), "The Mining group did not close");
+		clickPlanner("nav:settings");
 		clickPlanner("nav:pinned");
 		clickPlanner("back");
 		check(screen().page() == PlannerScreen.Page.SETTINGS, "Back did not go back");
@@ -1503,6 +1531,12 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	/** Scrolls the side menu until its entry can be seen. */
 	private void revealSide(String control) {
 		context.waitTicks(1);
+		// The pages about mining are in a group that starts closed.
+		boolean mining = control.equals("nav:hotm") || control.equals("nav:nucleus") || control.startsWith("nav:trail:") || control.startsWith("nav:recipe");
+		if (mining && !context.computeOnClient(client -> screen().miningOpen())) {
+			clickPlanner("nav:mining");
+			settle();
+		}
 		if (context.computeOnClient(client -> screen().controlNames().contains(control))) return;
 		// Left of the back button is the side menu.
 		int[] back = context.computeOnClient(client -> screen().middle("back"));
