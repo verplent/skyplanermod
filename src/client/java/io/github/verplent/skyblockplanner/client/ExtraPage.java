@@ -1181,11 +1181,44 @@ final class ExtraPage {
 		return kit.small("Vote leaders are projections, not confirmed winners. Updates every 5 minutes while this page is open.", x, y + px(6), w);
 	}
 
+	/** The heads that the item library does not have, in the order of textures/heads.png. */
+	private static final List<String> HEADS = List.of("AURA", "NANCY", "TECHNOBLADE");
+	private static final net.minecraft.resources.Identifier HEADS_PICTURE =
+			net.minecraft.resources.Identifier.fromNamespaceAndPath("skyblock-planner", "textures/heads.png");
+
+	/** The library's icon of a mayor, which is their head, or -1. */
+	static int headIcon(Library library, String name) {
+		String id = name.strip().toUpperCase(Locale.ROOT).replace(' ', '_');
+		for (String key : new String[] {id + "_MAYOR_MONSTER", id + "_SPECIAL_MAYOR_MONSTER", "CLERK_" + id + "_NPC", id + "_NPC"}) {
+			Library.Entry found = library.get(key);
+			if (found != null && found.icon() >= 0) return found.icon();
+		}
+		return -1;
+	}
+
+	/** The head of a mayor, or the first letter of someone new. */
+	private void head(String name, int x, int y, int size) {
+		int own = HEADS.indexOf(name.strip().toUpperCase(Locale.ROOT));
+		int icon = headIcon(s.library, name);
+		if (own >= 0) {
+			s.ui.part(HEADS_PICTURE, own, HEADS.size(), 64, x, y, size);
+		} else if (icon >= 0) {
+			s.ui.icon(icon, x, y, size);
+		} else if (!name.isBlank()) {
+			String letter = name.strip().substring(0, 1).toUpperCase(Locale.ROOT);
+			s.ui.text(letter, x + (size - s.ui.textWidth(letter, 20, Weight.BOLD)) / 2, y + size / 2, 20, Weight.BOLD, MUTED);
+		}
+	}
+
 	private int person(String title, Election.Person person, double share, int x, int y, int w) {
 		Ui ui = s.ui;
-		ui.text(title, x, y + px(8), 11, Weight.MEDIUM, MUTED);
-		ui.text(ui.cut(person.name(), w, 16, Weight.BOLD), x, y + px(28), 16, Weight.BOLD, TITLE);
-		y += px(42);
+		int box = px(46);
+		ui.box(x, y, box, box, px(9), SURFACE, EDGE);
+		head(person.name(), x + px(5), y + px(5), box - px(10));
+		int textX = x + box + px(12);
+		ui.text(title, textX, y + px(12), 11, Weight.MEDIUM, MUTED);
+		ui.text(ui.cut(person.name(), w - box - px(12), 16, Weight.BOLD), textX, y + px(32), 16, Weight.BOLD, TITLE);
+		y += box + px(8);
 		if (share >= 0) {
 			y = kit.small(String.format(Locale.ROOT, "%.1f%% of reported votes", share), x, y, w) + px(4);
 			bar(x, y, w, share / 100);

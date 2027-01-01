@@ -82,6 +82,7 @@ final class OverlayScreen extends Screen implements PlannerApp.Leaving {
 
 	@Override
 	public void onClose() {
+		PlannerClient.closedWithEscape();
 		minecraft.gui.setScreen(fromPlanner ? new PlannerScreen(app) : null);
 	}
 

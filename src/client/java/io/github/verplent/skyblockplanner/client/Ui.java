@@ -430,6 +430,11 @@ final class Ui {
 		if (!dry && inSight(y, h)) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, w, h, w, h, w, h, Motion.fade(-1, seen));
 	}
 
+	/** A square part of a texture that has several next to each other. */
+	void part(Identifier texture, int index, int count, int part, int x, int y, int size) {
+		if (!dry && inSight(y, size)) graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, index * part, 0, size, size, part, part, count * part, part, Motion.fade(-1, seen));
+	}
+
 	/** The icon of an item of the recipes. */
 	void icon(PlannerData data, String item, int x, int y, int size) {
 		PlannerData.Item found = data.items().get(item);

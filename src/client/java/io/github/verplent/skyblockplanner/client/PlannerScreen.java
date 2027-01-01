@@ -115,7 +115,8 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 	final PlannerApp app;
 	private final PlannerData data;
 	final Library library;
-	private Page page = Page.LIBRARY;
+	/** It always opens on the Overview. */
+	private Page page = Page.EXTRA;
 	/** The recipe item on the ITEM page, by name. */
 	private String item;
 	/** The library entry on the DETAIL page, by id. */
@@ -202,7 +203,7 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 	final TrailPage trailPage;
 	final ExtraPage extraPage;
 	/** The Nucleus Calculator, Kat pet care or the Museum on the EXTRA page. */
-	private String extra = "nucleus";
+	private String extra = "home";
 	/** What a page draws at the top of the content after the page, while it scrolls. */
 	Runnable pinned;
 	/** The trail, or another Mining page, on the TRAIL page, like speed. */
@@ -744,14 +745,17 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		y = extraEntry("museum", x, y, w);
 		y = extraEntry("kat", x, y, w);
 		y = extraEntry("values", x, y, w);
-		y = navHeading("Mining tools", x, y);
+		y = navHeading("Dyes & skins", x, y);
+		y = extraEntry("dye", x, y, w);
+		y = navHeading("Mining", x, y);
 		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
 		y = extraEntry("nucleus", x, y, w);
-		y = extraEntry("dye", x, y, w);
 		y = recipeMenu(x, y, w);
-		y = navHeading("Trails", x, y);
-		for (String key : trailPage.menu()) y = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), page == Page.TRAIL && trailPage.selected(key, trail),
-				() -> openTrail(key), x, y, w);
+		for (String key : trailPage.menu()) {
+			// The calendar is at the top, because it is not only about mining.
+			if (key.equals("calendar")) continue;
+			y = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), page == Page.TRAIL && trailPage.selected(key, trail), () -> openTrail(key), x, y, w);
+		}
 		y = navHeading("In the game", x, y);
 		y = navEntry("timer", "Event calendar", "Timer: " + (app.timer().open() ? "on" : "off"), false, () -> app.timer().toggleOpen(), x, y, w);
 		y = navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
@@ -2240,7 +2244,10 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		if (event.isEscape()) {
 			if (pageChoicesOpen()) closePageChoices();
 			else if (choosing != null) choosing = null;
-			else onClose();
+			else {
+				PlannerClient.closedWithEscape();
+				onClose();
+			}
 			return true;
 		}
 		if (minecraft.hasControlDown()) {

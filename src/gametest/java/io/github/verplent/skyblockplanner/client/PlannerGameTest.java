@@ -85,6 +85,10 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			// The new diamonds unlock recipes, and the pop-ups about that would cover the planner.
 			context.runOnClient(client -> client.gui.toastManager().clear());
 			settle();
+			check(screen().page() == PlannerScreen.Page.EXTRA && "home".equals(screen().extra()), "The planner does not open on the Overview");
+			shot("opened");
+			clickPlanner("nav:library");
+			settle();
 			shot("library");
 			getsLetters();
 
@@ -205,6 +209,9 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		for (int i = 0; i < 20 && context.computeOnClient(client -> Election.state() == null); i++) context.waitTicks(10);
 		settle();
 		shot("overview");
+		for (String mayor : List.of("Aatrox", "Barry", "Cole", "Dante", "Derpy", "Diana", "Diaz", "Finnegan", "Foxy", "Jerry", "Marina", "Paul", "Scorpius", "Seraphine")) {
+			check(ExtraPage.headIcon(PlannerClient.library(), mayor) >= 0, mayor + " has no head");
+		}
 		context.runOnClient(client -> screen().extraPage.saved().tasks.clear());
 		clickPlanner("nav:calendar");
 		check(context.computeOnClient(client -> screen().page() == PlannerScreen.Page.TRAIL && "calendar".equals(screen().trail())), "The calendar did not open");
@@ -403,7 +410,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		List<String> menu = context.computeOnClient(client -> screen().trailPage.menu());
 		check(menu.size() == 15, "There are " + menu.size() + " trail pages");
 		for (String key : menu) {
-			clickPlanner("nav:trail:" + key);
+			clickPlanner(key.equals("calendar") ? "nav:calendar" : "nav:trail:" + key);
 			check(screen().page() == PlannerScreen.Page.TRAIL && key.equals(context.computeOnClient(client -> screen().trail())), key + " did not open");
 		}
 
@@ -462,7 +469,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("nav:trail:hunting");
 		settle();
 		shot("trail-hunting");
-		clickPlanner("nav:trail:calendar");
+		clickPlanner("nav:calendar");
 		settle();
 		shot("trail-calendar");
 
@@ -1335,6 +1342,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		check(opensWithRightShift(), "The planner does not open");
 		waitFor("the planner to open", 10, client -> opened() == 1);
+		clickPlanner("nav:library");
 		settle();
 		FrameTimes.Cost still = FrameTimes.measure(context, 5, 5, graphics -> screen().extractRenderState(graphics, 0, 0, 0));
 		check(still.elements() < 250, "The library has too many shapes: " + still);
@@ -1379,6 +1387,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			check(app().leaving() != null, "The planner does not fade away");
 		});
 		waitFor("the planner to fade away", 10, client -> app().leaving() == null);
+		heldEscape();
 		check(opensWithRightShift(), "The planner does not open again");
 		clickPlanner("nav:settings");
 		reveal("~animations");
@@ -1386,6 +1395,36 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(!io.github.verplent.skyblockplanner.Motion.on(), "The animations were not turned off");
 		close();
 		check(app().leaving() == null, "The planner fades away without animations");
+	}
+
+	/** Escape that is held a bit longer closes the planner, and does not open the pause menu right after. */
+	private void heldEscape() {
+		context.runOnClient(client -> client.gui.setScreen(new PlannerScreen(app())));
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			key(client, InputConstants.PRESS);
+			check(client.gui.screen() == null, "Escape did not close the planner");
+			key(client, InputConstants.REPEAT);
+			key(client, InputConstants.REPEAT);
+			check(client.gui.screen() == null, "Holding Escape opened " + client.gui.screen());
+			key(client, InputConstants.RELEASE);
+			key(client, InputConstants.PRESS);
+			check(client.gui.screen() != null, "Another press of Escape does not open the pause menu");
+			key(client, InputConstants.RELEASE);
+			client.gui.setScreen(null);
+		});
+		context.waitTicks(2);
+	}
+
+	/** What the game does when the system reports Escape. */
+	private static void key(Minecraft client, int action) {
+		try {
+			var press = net.minecraft.client.KeyboardHandler.class.getDeclaredMethod("keyPress", long.class, int.class, net.minecraft.client.input.KeyEvent.class);
+			press.setAccessible(true);
+			press.invoke(client.keyboardHandler, client.getWindow().handle(), action, new net.minecraft.client.input.KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	private static double opened() {

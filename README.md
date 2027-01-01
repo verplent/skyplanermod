@@ -19,6 +19,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 
 - **Right shift**, `/sp` or `/skyplanner` opens the planner. `/sp hyperion` searches for that right away. The key can be changed in the planner's settings, and also removed in the game's controls. If another mod opens its menu with the same key or takes it away, it still opens the planner.
 - **Your pins are the same in the desktop planner**, if that is installed. Changes go both ways while both are open, and nothing is lost if one was closed.
+- **It opens on the Overview**, with your skills, pins, tasks and the mayor.
 - **The item library** has every item of SkyBlock. **Just type** to search, and **Enter** opens the first result.
 - **An item's page** shows its crafting or forge recipe and everything it takes, down to the raw materials, counting what you carry. Click an ingredient to open its page, and **Back** or the back button of the mouse goes back.
 - **Pin** an item to keep its missing materials on the Pinned page and over the game.
