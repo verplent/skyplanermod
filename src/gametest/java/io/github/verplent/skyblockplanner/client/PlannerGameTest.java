@@ -274,6 +274,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> screen().controlNames().contains("~untrack:MITHRIL_ORE")), "The tracker does not show Mithril");
 		// Prices come from Hypixel, if it can be reached from here. The test does not need them.
 		for (int i = 0; i < 30 && !context.computeOnClient(client -> screen().app.values().bazaarLoaded()); i++) context.waitTicks(20);
+		// The alert's button moves up when the auctions are there, so they have to be done before it is clicked.
+		for (int i = 0; i < 90 && !context.computeOnClient(client -> screen().app.values().auctionsLoaded() || screen().app.values().failed("auctions")); i++) context.waitTicks(20);
 		settle();
 		shot("values");
 		clickPlanner("text:alert:MITHRIL_ORE");
