@@ -74,6 +74,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 			if (System.getenv("SKYBLOCK_PLANNER_ANIMATIONS") != null) {
 				animations();
+				cases(world.getServer());
 				return;
 			}
 			// The other parts click where something is as soon as it is there.
@@ -127,6 +128,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			timed("overlays", this::overlays);
 			timed("openings", this::openings);
 			timed("animations", this::animations);
+			timed("cases", () -> cases(world.getServer()));
 		}
 	}
 
@@ -1426,6 +1428,136 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(!io.github.verplent.skyblockplanner.Motion.on(), "The animations were not turned off");
 		close();
 		check(app().leaving() == null, "The planner fades away without animations");
+	}
+
+	/** The loot of a nucleus run and of a dungeon's chest opens like a case, and nothing tells it before that. */
+	private void cases(net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server) {
+		Cases cases = PlannerClient.cases();
+		context.runOnClient(client -> {
+			client.gui.setScreen(null);
+			for (var kind : io.github.verplent.skyblockplanner.CaseLoot.Kind.values()) cases.on(kind, true);
+		});
+		context.waitTicks(5);
+		String line = "▬".repeat(64);
+		server.runCommand("playsound minecraft:entity.player.levelup master @a");
+		// It has to wait for the screenshots, which take long on a slow computer.
+		CaseView.speed = 0.2;
+		for (String said : List.of("Before", line, "  CRYSTAL NUCLEUS LOOT BUNDLE ", "", "  REWARDS", "    \uE008 Flawless Amethyst Gemstone", "    Bob-omb x40",
+				"    \uE015 Flawed Amber Gemstone x36", "    +800 HOTM Exp", line, "Someone just found a Flawless Amethyst Gemstone!", "After")) {
+			server.runCommand("tellraw @a \"" + said + "\"");
+		}
+		waitFor("the case", 10, client -> cases.rolling() != null);
+		context.waitTicks(3);
+		check(context.computeOnClient(client -> cases.silent(Identifier.withDefaultNamespace("entity.player.levelup"), net.minecraft.sounds.SoundSource.MASTER)), "The sounds tell the loot");
+		check(!context.computeOnClient(client -> cases.silent(Identifier.withDefaultNamespace("block.stone.break"), net.minecraft.sounds.SoundSource.BLOCKS)), "Other sounds are gone");
+		String chat = chat();
+		check(chat.contains("Before") && chat.contains("After") && !chat.contains("Amethyst") && !chat.contains("NUCLEUS"), "The chat tells the loot: " + chat);
+		context.waitTicks(20);
+		// The player stands still while it rolls, whatever they press.
+		check(context.computeOnClient(client -> client.gui.screen() instanceof RollScreen), "The player can move while the case rolls");
+		var before = context.computeOnClient(client -> client.player.position());
+		float turned = context.computeOnClient(client -> client.player.getYRot());
+		context.getInput().holdKey(options -> options.keyUp);
+		context.getInput().moveCursor(300, 0);
+		context.waitTicks(10);
+		check(context.computeOnClient(client -> client.player.position()).equals(before), "The player moved while the case rolled");
+		check(context.computeOnClient(client -> client.player.getYRot()) == turned, "The player turned while the case rolled");
+		shot("case-rolls");
+		// Escape skips it, also with a key held down, and then they can go on.
+		press(InputConstants.KEY_ESCAPE);
+		check(context.computeOnClient(client -> cases.rolling() != null && cases.rolling().landed()), "Escape did not skip the case");
+		check(context.computeOnClient(client -> client.gui.screen() == null), "The player is still locked after the case");
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(2);
+		before = context.computeOnClient(client -> client.player.position());
+		context.getInput().holdKeyFor(options -> options.keyUp, 10);
+		check(!context.computeOnClient(client -> client.player.position()).equals(before), "The player cannot move after the case");
+		context.waitTicks(20);
+		check(context.computeOnClient(client -> cases.rolling().won().name()).equals("Flawless Amethyst Gemstone"), "The case shows something else");
+		shot("case-open");
+		chat = chat();
+		check(chat.contains("Flawless Amethyst") && chat.contains("LOOT BUNDLE") && chat.contains("just found") && chat.contains("HOTM Exp"), "The chat did not come back: " + chat);
+		CaseView.speed = 1;
+		press(InputConstants.KEY_ESCAPE);
+		waitFor("the case to end", 5, client -> cases.rolling() == null);
+		check(context.computeOnClient(client -> client.gui.screen() == null), "Escape opened a menu");
+
+		// The menu of a chest stays hidden until the roll is over, and is still open after it.
+		CaseView.speed = 0.2;
+		openChest(server);
+		waitFor("the chest to roll", 10, client -> client.gui.screen() instanceof CaseScreen && cases.rolling() != null);
+		context.waitTicks(20);
+		shot("case-chest");
+		check(context.computeOnClient(client -> cases.rolling().won().name()).equals("Necron's Handle"), "The chest shows something else");
+		press(InputConstants.KEY_ESCAPE);
+		context.waitTicks(20);
+		shot("case-chest-open");
+		CaseView.speed = 1;
+		press(InputConstants.KEY_ESCAPE);
+		waitFor("the chest", 5, client -> client.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen);
+		check(context.computeOnClient(client -> client.player.containerMenu.getSlot(11).hasItem()), "The chest is empty after the roll");
+		context.waitTicks(5);
+		shot("case-chest-menu");
+		context.runOnClient(client -> client.player.closeContainer());
+		context.waitTicks(5);
+
+		// The same chest again has nothing to hide.
+		openChest(server);
+		waitFor("the chest without a case", 5, client -> client.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen);
+		context.runOnClient(client -> client.player.closeContainer());
+		context.runOnClient(client -> {
+			for (var kind : io.github.verplent.skyblockplanner.CaseLoot.Kind.values()) cases.on(kind, false);
+		});
+
+		// The settings turn each of them on, and show one.
+		context.waitTicks(5);
+		check(opensWithRightShift(), "The planner does not open after a case");
+		waitFor("the planner to open", 10, client -> opened() == 1);
+		clickPlanner("nav:settings");
+		reveal("~case-test:kuudra");
+		clickPlanner("case:kuudra");
+		check(cases.on(io.github.verplent.skyblockplanner.CaseLoot.Kind.KUUDRA), "The switch does not turn the case openings on");
+		settle();
+		shot("case-settings");
+		clickPlanner("case:kuudra");
+		clickPlanner("case-test:kuudra");
+		waitFor("the example", 10, client -> client.gui.screen() instanceof RollScreen && cases.rolling() != null);
+		context.runOnClient(client -> cases.skip());
+		context.runOnClient(client -> cases.skip());
+		waitFor("the example to end", 5, client -> cases.rolling() == null);
+	}
+
+	private void openChest(net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server) {
+		server.runOnServer(running -> {
+			var chest = new net.minecraft.world.SimpleContainer(54);
+			chest.setItem(11, named(net.minecraft.world.item.Items.STICK, "Necron's Handle"));
+			chest.setItem(12, named(net.minecraft.world.item.Items.BOOK, "Undead Essence x64"));
+			chest.setItem(13, named(net.minecraft.world.item.Items.GOLDEN_APPLE, "Recombobulator 3000"));
+			chest.setItem(31, named(net.minecraft.world.item.Items.CHEST, "Open Reward Chest"));
+			running.getPlayerList().getPlayers().getFirst().openMenu(new net.minecraft.world.SimpleMenuProvider(
+					(id, inventory, player) -> net.minecraft.world.inventory.ChestMenu.sixRows(id, inventory, chest), Component.literal("Bedrock Chest")));
+		});
+	}
+
+	private static net.minecraft.world.item.ItemStack named(net.minecraft.world.item.Item item, String name) {
+		var stack = new net.minecraft.world.item.ItemStack(item);
+		stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal(name));
+		return stack;
+	}
+
+	/** Everything in the chat. */
+	private String chat() {
+		return context.computeOnClient(client -> {
+			try {
+				var messages = net.minecraft.client.gui.components.ChatComponent.class.getDeclaredField("allMessages");
+				messages.setAccessible(true);
+				StringBuilder text = new StringBuilder();
+				for (Object message : (List<?>) messages.get(client.gui.hud.getChat())) text.append(((net.minecraft.client.multiplayer.chat.GuiMessage) message).content().getString()).append("\n");
+				return text.toString();
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+		});
 	}
 
 	/** Escape that is held a bit longer closes the planner, and does not open the pause menu right after. */

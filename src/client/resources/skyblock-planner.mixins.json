@@ -2,7 +2,7 @@
   "required": true,
   "package": "io.github.verplent.skyblockplanner.client.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["KeyPressMixin"],
+  "client": ["ChatMixin", "GuiRendererMixin", "KeyPressMixin", "SoundMixin"],
   "injectors": {
     "defaultRequire": 1
   }

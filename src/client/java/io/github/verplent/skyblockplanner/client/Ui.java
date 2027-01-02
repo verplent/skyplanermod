@@ -12,6 +12,7 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
@@ -234,6 +235,57 @@ final class Ui {
 		return y < clipBottom && y + h > clipTop;
 	}
 
+	// ---- The case openings ----
+
+	/** In the color as it is, whatever the theme. */
+	void fillPlain(int x, int y, int w, int h, int color) {
+		if (!dry) draw(new Shapes().fill(x, y, w, h, color));
+	}
+
+	/** From one color at the top to another at the bottom. */
+	void slope(int x, int y, int w, int h, int top, int bottom) {
+		if (!dry && seen > 0 && w > 0 && h > 0) graphics.fillGradient(x, y, x + w, y + h, Motion.fade(top, seen), Motion.fade(bottom, seen));
+	}
+
+	/** What is drawn from now on is in front of everything before it, which is blurred with the game. */
+	void behind(boolean blur) {
+		graphics.nextStratum();
+		if (!blur) return;
+		try {
+			graphics.blurBeforeThisStratum();
+		} catch (IllegalStateException e) {
+			// Something else has already blurred the game in this frame.
+		}
+	}
+
+	/** The game as it is, in a circle. */
+	void lensWorld(double middleX, double middleY, double radius) {
+		TextureSetup world = Lens.world();
+		// The picture is upside down, like all that the game draws into.
+		if (world != null) lens(new Lens(world, graphics.pose(), middleX, middleY, radius).add(0, 0, width, height, 0, 1, 1, 0, Motion.fade(-1, seen), Motion.fade(-1, seen)));
+	}
+
+	void lensSlope(double middleX, double middleY, double radius, double x, double y, double w, double h, int top, int bottom) {
+		float spot = Shapes.SPOT / 2f / Shapes.SIZE;
+		lens(new Lens(Shapes.texture(), graphics.pose(), middleX, middleY, radius).add(x, y, w, h, spot, spot, spot, spot, Motion.fade(top, seen), Motion.fade(bottom, seen)));
+	}
+
+	void lensIcon(double middleX, double middleY, double radius, int index, double x, double y, double size, double lit) {
+		if (index < 0) return;
+		var texture = Minecraft.getInstance().getTextureManager().getTexture(ICONS);
+		double left = index % ICON_COLUMNS * ICON / (double) ICON_WIDTH;
+		double top = index / ICON_COLUMNS * ICON / (double) iconHeight();
+		int color = Motion.fade(Motion.mix(0xFF000000, -1, lit), seen);
+		// Drawn this large, the edge would show a bit of the next icon.
+		double edge = 0.5;
+		lens(new Lens(TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler()), graphics.pose(), middleX, middleY, radius)
+				.add(x, y, size, size, left + edge / ICON_WIDTH, top + edge / iconHeight(), left + (ICON - edge) / ICON_WIDTH, top + (ICON - edge) / iconHeight(), color, color));
+	}
+
+	private void lens(Lens lens) {
+		if (!dry && seen > 0 && !lens.empty()) graphics.guiRenderState.addGuiElement(lens);
+	}
+
 	void progress(int x, int y, int w, double share) {
 		int h = px(6);
 		round(x, y, w, h, h / 2, 0xFF2A2A2F);
@@ -444,6 +496,12 @@ final class Ui {
 	/** The icon at this place of textures/icons.png. */
 	void icon(int index, int x, int y, int size) {
 		if (dry || index < 0 || !inSight(y, size)) return;
+		graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS, x, y, index % ICON_COLUMNS * ICON, index / ICON_COLUMNS * ICON,
+				size, size, ICON, ICON, ICON_WIDTH, iconHeight(), Motion.fade(-1, seen));
+	}
+
+	/** How high the picture with all icons is. */
+	private static int iconHeight() {
 		if (iconHeight == 0) {
 			int count = 0;
 			for (PlannerData.Item item : PlannerClient.data().items().values()) count = Math.max(count, item.icon() + 1);
@@ -451,7 +509,6 @@ final class Ui {
 			count = Math.max(count, PlannerClient.trails().iconCount());
 			iconHeight = Math.ceilDiv(count, ICON_COLUMNS) * ICON;
 		}
-		graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS, x, y, index % ICON_COLUMNS * ICON, index / ICON_COLUMNS * ICON,
-				size, size, ICON, ICON, ICON_WIDTH, iconHeight, Motion.fade(-1, seen));
+		return iconHeight;
 	}
 }

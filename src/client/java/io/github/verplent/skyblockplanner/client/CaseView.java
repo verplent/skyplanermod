@@ -1,0 +1,210 @@
+package io.github.verplent.skyblockplanner.client;
+
+import io.github.verplent.skyblockplanner.CaseLoot;
+import io.github.verplent.skyblockplanner.CaseLoot.Prize;
+import io.github.verplent.skyblockplanner.Motion;
+import java.util.List;
+import java.util.Random;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
+
+/**
+ * One case opening: a strip of items rolls by and stops at the one that was dropped. The game around it is blurred and
+ * dark, and in the middle is a round lens that makes the strip larger.
+ */
+final class CaseView {
+	// In milliseconds.
+	private static final double COME = 250;
+	private static final double ROLL = 6500;
+	private static final double STAY = 3200;
+	private static final double GO = 300;
+	/** For the test, which does not have the time. */
+	static double speed = 1;
+
+	/** How much larger the strip is in the lens. */
+	private static final double LARGER = 1.43;
+	private static final int BLACK = 0xFF000000;
+
+	private final List<Prize> strip;
+	private final Prize won;
+	/** What else was dropped. */
+	private final List<Prize> others;
+	private final boolean sounds;
+	/** Where the marker stops on the item, in items. */
+	private final double end;
+	private long last;
+	private double since;
+	private int heard = -1;
+	private boolean landed;
+
+	CaseView(List<Prize> drops, List<Prize> pool, boolean sounds) {
+		List<Prize> best = CaseLoot.best(drops);
+		Random random = new Random();
+		won = best.getFirst();
+		others = best.subList(1, best.size());
+		strip = CaseLoot.strip(won, pool, random);
+		end = CaseLoot.TARGET + 0.12 + 0.76 * random.nextDouble();
+		this.sounds = sounds;
+	}
+
+	Prize won() {
+		return won;
+	}
+
+	/** Whether the item is there, so nothing can be spoiled any more. */
+	boolean landed() {
+		return landed;
+	}
+
+	boolean over() {
+		return since >= COME + ROLL + STAY + GO;
+	}
+
+	/** Whether it is already fading away. */
+	boolean ending() {
+		return since >= COME + ROLL + STAY;
+	}
+
+	/** Goes on to the item, or ends when it is already there. */
+	void skip() {
+		since = Math.max(since, landed ? COME + ROLL + STAY : COME + ROLL);
+		move();
+	}
+
+	/** The time goes on, also when nothing is drawn. */
+	void move() {
+		long now = System.nanoTime();
+		if (last != 0) since += (now - last) / 1e6 * speed;
+		last = now;
+		int at = (int) position();
+		if (at != heard && heard >= 0 && !landed) play(SoundEvents.UI_BUTTON_CLICK.value(), 1.7f, 0.22f);
+		heard = at;
+		if (landed || since < COME + ROLL) return;
+		landed = true;
+		if (won.chance() < 0.02) play(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.1f, 0.7f);
+		else play(SoundEvents.PLAYER_LEVELUP, 1.4f, 0.4f);
+	}
+
+	private void play(net.minecraft.sounds.SoundEvent sound, float pitch, float volume) {
+		if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch, volume));
+	}
+
+	private double position() {
+		return CaseLoot.rolled((since - COME) / ROLL, end);
+	}
+
+	// ---- Drawing ----
+
+	/** @param blur whether the game may be blurred: it can only do that once in a frame, and menus do it too */
+	void draw(Ui ui, boolean blur) {
+		move();
+		double seen = Math.clamp(Math.min(since / COME, (COME + ROLL + STAY + GO - since) / GO), 0, 1);
+		if (seen <= 0) return;
+		int middleX = ui.width / 2;
+		int middleY = ui.height / 2;
+		double size = Math.min(ui.height * 0.62, ui.width * 0.5);
+		double at = position();
+
+		// The strip outside of the lens is blurred together with the game.
+		ui.layer(seen, 0, 0);
+		double w = size * 0.32;
+		double h = size * 0.24;
+		double step = size * 0.345;
+		int first = Math.max(0, (int) Math.floor(at - middleX / step) - 1);
+		int past = Math.min(strip.size(), (int) Math.ceil(at + middleX / step) + 1);
+		for (int i = first; i < past; i++) {
+			int x = (int) Math.round(middleX + (i - at) * step);
+			int y = (int) Math.round(middleY - h / 2);
+			int color = color(strip.get(i));
+			int line = Math.max(2, (int) Math.round(size * 0.012));
+			ui.slope(x, y, (int) w, (int) h - line, Motion.fade(color, 0.05), Motion.fade(color, 0.6));
+			ui.fillPlain(x, y + (int) h - line, (int) w, line, color);
+			int icon = (int) Math.round(size * 0.19);
+			ui.icon(strip.get(i).icon(), (int) Math.round(x + (w - icon) / 2), (int) Math.round(y + (h - line - icon) / 2), icon);
+		}
+		ui.behind(blur);
+		ui.fillPlain(0, 0, ui.width, ui.height, 0x73000000);
+
+		// The lens grows when it comes.
+		double radius = size / 2 * (0.85 + 0.15 * Motion.out(since / COME));
+		ui.lensWorld(middleX, middleY, radius);
+		double bigW = w * LARGER;
+		double bigH = h * LARGER * 1.04;
+		double bigStep = step * LARGER;
+		double line = Math.max(3, size * 0.021);
+		int from = Math.max(0, (int) Math.floor(at - radius / bigStep) - 1);
+		int to = Math.min(strip.size(), (int) Math.ceil(at + radius / bigStep) + 1);
+		double flash = landed ? Motion.both(Math.clamp(1 - (since - COME - ROLL) / 700, 0, 1)) : 0;
+		for (int i = from; i < to; i++) {
+			Prize prize = strip.get(i);
+			double x = middleX + (i - at) * bigStep;
+			double y = middleY - bigH / 2;
+			boolean chosen = landed && i == CaseLoot.TARGET;
+			// The others step back when it has stopped.
+			double lit = landed && !chosen ? 0.45 : 1;
+			int color = color(prize);
+			ui.lensSlope(middleX, middleY, radius, x, y, bigW, bigH - line, Motion.fade(color, 0.08 * lit), Motion.fade(color, (chosen ? 0.6 + 0.4 * flash : 0.55) * lit));
+			ui.lensSlope(middleX, middleY, radius, x, y + bigH - line, bigW, line, Motion.fade(color, lit), Motion.fade(color, lit));
+			double icon = size * 0.265 * (chosen ? 1 + 0.16 * Motion.back(Math.clamp((since - COME - ROLL) / 350, 0, 1)) : 1);
+			ui.lensIcon(middleX, middleY, radius, prize.icon(), x + (bigW - icon) / 2, y + (bigH - line - icon) / 2, icon, lit);
+		}
+		// The marker.
+		int thick = Math.max(2, (int) Math.round(size * 0.0095));
+		ui.fillPlain(middleX - thick / 2, (int) Math.round(middleY + bigH / 2), thick, (int) Math.round(size * 0.09), 0xFFFF4550);
+
+		Prize now = landed ? won : strip.get(Math.clamp((int) at, 0, strip.size() - 1));
+		String name = landed && won.count() > 1 ? won.name() + " x" + won.count() : now.name();
+		int letters = (int) Math.round(size * 0.067);
+		while (letters > 8 && ui.gameTextWidth(name, letters) > ui.width * 0.9) letters -= 8;
+		int textY = (int) Math.round(middleY - size * 0.43);
+		ui.gameText(name, middleX - ui.gameTextWidth(name, letters) / 2, textY, letters, color(now) | BLACK, true);
+		if (landed) drawOthers(ui, middleX, (int) Math.round(middleY + size / 2 + size * 0.03), size);
+		ui.endLayer();
+	}
+
+	/** What else was dropped, in rows under the lens. */
+	private void drawOthers(Ui ui, int middleX, int y, double size) {
+		if (others.isEmpty()) return;
+		double part = Motion.out(Math.clamp((since - COME - ROLL - 350) / 300, 0, 1));
+		if (part <= 0) return;
+		int cell = Math.max(ui.px(30), (int) Math.round(size * 0.085));
+		int gap = Math.max(2, cell / 10);
+		int columns = Math.max(1, Math.min(10, (int) (ui.width * 0.9) / (cell + gap)));
+		int room = Math.max(1, (ui.height - y) / (cell + gap)) * columns;
+		int shown = Math.min(others.size(), room);
+		ui.layer(part, 0, cell / 3.0 * (1 - part));
+		for (int i = 0; i < shown; i++) {
+			int row = i / columns;
+			int inRow = Math.min(columns, shown - row * columns);
+			int x = middleX - (inRow * (cell + gap) - gap) / 2 + i % columns * (cell + gap);
+			int top = y + row * (cell + gap);
+			Prize prize = others.get(i);
+			int color = color(prize);
+			int line = Math.max(1, cell / 16);
+			ui.slope(x, top, cell, cell - line, Motion.fade(color, 0.1), Motion.fade(color, 0.5));
+			ui.fillPlain(x, top + cell - line, cell, line, color);
+			int icon = (int) (cell * 0.7);
+			ui.icon(prize.icon(), x + (cell - icon) / 2, top + (cell - line - icon) / 2, icon);
+			if (prize.count() > 1) {
+				String count = String.valueOf(prize.count());
+				ui.gameText(count, x + cell - ui.gameTextWidth(count, cell / 3) - 1, top + cell - line - cell / 3 - 1, cell / 3, 0xFFFFFFFF, true);
+			}
+		}
+		ui.endLayer();
+	}
+
+	/** The colors that the game gives the rarities. */
+	static int color(Prize prize) {
+		return switch (prize.tier() == null ? "" : prize.tier()) {
+			case "UNCOMMON" -> 0xFF55FF55;
+			case "RARE" -> 0xFF5555FF;
+			case "EPIC" -> 0xFFAA00AA;
+			case "LEGENDARY" -> 0xFFFFAA00;
+			case "MYTHIC" -> 0xFFFF55FF;
+			case "DIVINE" -> 0xFF55FFFF;
+			case "SPECIAL", "VERY_SPECIAL", "SUPREME" -> 0xFFFF5555;
+			default -> 0xFFFFFFFF;
+		};
+	}
+}

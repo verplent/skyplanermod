@@ -40,6 +40,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **Escape** closes the planner.
 - **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
 - **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.
+- **Case openings**: the loot of Crystal Nucleus runs, Vanguard corpses, Kuudra chests and dungeon chests rolls by like a case before you see what you got. Until it stops, the chat lines and the sounds that would spoil it are held back. Each one has its own switch in the settings, and all of them start turned off. You stand still while it rolls, Escape skips it, and `/sp case nucleus` (or `vanguard`, `kuudra`, `dungeon`) shows one with made-up loot.
 - **Overlay settings** in the planner's settings, or `/sp overlays`, shows the pinned items, the timer and the pop-ups over the game. Drag them to where you want them, change the color of their background and how much you see through it, and turn each of them or all of them on or off.
 - **The timer** opens from the side menu and stays over the game. Scroll over its hours, minutes or seconds to change them. When it ends, it rings and shows a pop-up. Drag it while the planner is open.
 - **Move the planner** by its top bar.
