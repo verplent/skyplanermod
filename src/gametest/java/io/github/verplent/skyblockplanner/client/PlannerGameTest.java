@@ -1118,6 +1118,9 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		lookUp(() -> screen().openItem("Scatha Pet — Epic"), "ahs ] Scatha", "market-pet");
 		lookUp(() -> screen().openEntry("ENCHANTED_DIAMOND"), "bz Enchanted Diamond", "market-bazaar");
 		lookUp(() -> screen().openEntry("ULTIMATE_FIRST_IMPRESSION;5"), "bz First Impression V", "market-long-name");
+		// The pages that Mining Hunting, the trails and the mobs open.
+		lookUp(() -> screen().openTrail("detail:Miner Zombie Shard"), "bz Miner Zombie Shard", "market-shard");
+		lookUp(() -> screen().openTrail("detail:Rotten Pickaxe"), "bz Miner Zombie Shard", "market-attribute");
 		context.runOnClient(client -> screen().openEntry("ARACHNE_BOOTS"));
 		context.waitTicks(2);
 		check(!context.computeOnClient(client -> screen().controlNames().contains("~market")), "A soulbound item can be looked up");

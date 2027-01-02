@@ -16,6 +16,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.verplent.skyblockplanner.Library;
+import io.github.verplent.skyblockplanner.Market;
 import io.github.verplent.skyblockplanner.Trails;
 import io.github.verplent.skyblockplanner.Trails.Node;
 import io.github.verplent.skyblockplanner.client.Kit.Choice;
@@ -742,8 +743,16 @@ final class TrailPage {
 		y = kit.small("Stats and drops from the SkyBlock wiki, December 2026. Spawn probability is separate from loot probability. Magic Find, Looting, Hunting and event conditions may change outcomes.",
 				x, y, w);
 		Trails.Shard shard = trails.shards().stream().filter(sh -> sh.mob().equals(m.n())).findFirst().orElse(null);
-		if (shard != null) y = shardBlock(shard, x, y + px(14), w);
+		if (shard != null) y = shardBlock(shard, x, market(shard.mob() + " Shard", x, y + px(14)), w);
 		return y;
+	}
+
+	/** The button that looks an item up in the game's markets, if it is sold there. Returns where the next thing goes. */
+	private int market(String name, int x, int y) {
+		Market.Search search = PlannerClient.market().searchName(name);
+		if (search == null) return y;
+		s.marketButton(search, x, y + px(20));
+		return y + px(40) + px(16);
 	}
 
 	private int heading(String text, int x, int y) {
@@ -765,6 +774,9 @@ final class TrailPage {
 		}
 		ui.text(ui.cut(name, w - (textX - x), 28, Weight.BOLD), textX, top + px(22), 28, Weight.BOLD, TITLE);
 		y = top + px(44) + px(20);
+		// An attribute comes from its shard.
+		Trails.Shard shard = trails.shard(name);
+		y = market(shard == null ? name : shard.mob() + " Shard", x, y);
 		Trails.Accessory a = trails.accessory(name);
 		if (a != null) {
 			y = kit.card(x, y, w, at -> {
@@ -776,7 +788,6 @@ final class TrailPage {
 				return row(leaf(a.name(), a.name(), null), "detail", in, b, iw);
 			}) + px(16);
 		}
-		Trails.Shard shard = trails.shard(name);
 		if (shard != null) return shardBlock(shard, x, y, w);
 		Trails.Meta meta = trails.meta(name);
 		boolean said = false;

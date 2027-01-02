@@ -44,6 +44,29 @@ class MarketTest {
 		assertNull(market.search(null));
 	}
 
+	private String named(String name) {
+		Market.Search search = market.searchName(name);
+		return search == null ? null : search.command();
+	}
+
+	@Test
+	void knowsTheNamesOfThePlannersOwnPages() {
+		assertEquals("ahs ] Mole", named("Mole Pet — Epic"));
+		assertEquals("ahs ] Snail", named("Snail Pet (Legendary)"));
+		assertEquals("ahs ] Bat", named("Bat"));
+		assertEquals("bz Growth VII", named("Growth VII"));
+		assertEquals("bz Enchanted Diamond", named("Enchanted Diamond"));
+		assertEquals("bz Polarvoid Book", named("Polarvoid Book 2"));
+		assertEquals("ahs Inferno Minion Fuel", named("Inferno Minion Fuel"));
+		assertNull(named("Mining Speed Boost"));
+		assertNull(named("Mining"));
+		for (Trails.Shard shard : Trails.load().shards()) {
+			Market.Search search = market.searchName(shard.mob() + " Shard");
+			assertNotNull(search, shard.mob());
+			assertEquals(Market.Place.BAZAAR, search.place(), shard.mob());
+		}
+	}
+
 	@Test
 	void alwaysHasSomethingToSearchFor() {
 		for (Library.Entry entry : library.items()) {

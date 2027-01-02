@@ -1363,7 +1363,7 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 	}
 
 	/** Searches for the item in the Bazaar or the Auction House of the game, which opens in place of the planner. */
-	private void marketButton(Market.Search search, int x, int middle) {
+	void marketButton(Market.Search search, int x, int middle) {
 		Rectangle place = button("~market", marketText(search), x, middle, false, false, () -> {
 			var connection = minecraft.getConnection();
 			onClose();
@@ -1639,8 +1639,9 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 			chip("Not made from other items", chipX, chips, false);
 		}
 		y += ui.px(26) + ui.px(14);
-		// Each rarity of a pet has its own recipe, like Mole Pet — Epic.
-		Market.Search search = PlannerClient.market().search(library.named(item.replaceFirst(" — \\w+$", "")));
+		Market.Search search = null;
+		for (String id : found.ids()) if (search == null) search = PlannerClient.market().search(library.get(id));
+		if (search == null) search = PlannerClient.market().searchName(item);
 		if (reference != null || search != null) {
 			int buttonX = x;
 			if (reference != null) {
