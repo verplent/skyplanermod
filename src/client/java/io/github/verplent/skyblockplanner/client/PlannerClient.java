@@ -3,6 +3,7 @@ package io.github.verplent.skyblockplanner.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import io.github.verplent.skyblockplanner.CaseLoot;
 import io.github.verplent.skyblockplanner.Guides;
 import io.github.verplent.skyblockplanner.Hotm;
 import io.github.verplent.skyblockplanner.Library;
@@ -19,7 +20,9 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModOrigin;
@@ -41,6 +44,7 @@ public final class PlannerClient implements ClientModInitializer {
 	private static Players players;
 	private static PlannerApp app;
 	private static PinHud hud;
+	private static Cases cases;
 
 	/** The search text to open the planner with on the next tick, or null. */
 	private String open;
@@ -62,6 +66,9 @@ public final class PlannerClient implements ClientModInitializer {
 			throw new UncheckedIOException(e);
 		}
 		hud = new PinHud(data, app);
+		cases = new Cases(app);
+		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> cases.menu(client, screen));
+		ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> cases.hideContents(stack, lines));
 		FabricLoader.getInstance().getModContainer("skyblock-planner-loader").ifPresent(PlannerClient::replaceOldLoader);
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> app.start());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> app.stop());
@@ -82,6 +89,14 @@ public final class PlannerClient implements ClientModInitializer {
 							Debug.toggle();
 							return 1;
 						}))
+						.then(LiteralArgumentBuilder.<FabricClientCommandSource>literal("case")
+								.executes(context -> openCase("nucleus"))
+								.then(RequiredArgumentBuilder.<FabricClientCommandSource, String>argument("from", StringArgumentType.word())
+										.suggests((context, builder) -> {
+											for (CaseLoot.Kind kind : CaseLoot.Kind.values()) if (kind.key.startsWith(builder.getRemainingLowerCase())) builder.suggest(kind.key);
+											return builder.buildFuture();
+										})
+										.executes(context -> openCase(StringArgumentType.getString(context, "from")))))
 						.then(RequiredArgumentBuilder.<FabricClientCommandSource, String>argument("item", StringArgumentType.greedyString())
 								.executes(context -> openNextTick(StringArgumentType.getString(context, "item")))));
 			}
@@ -89,6 +104,7 @@ public final class PlannerClient implements ClientModInitializer {
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			app.tick();
+			cases.tick(client);
 			if (openOverlays) {
 				client.gui.setScreen(new OverlayScreen(app, hud, false));
 				openOverlays = false;
@@ -104,6 +120,26 @@ public final class PlannerClient implements ClientModInitializer {
 		});
 
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "pins"), hud::draw);
+	}
+
+	/** Shows a case opening with made-up loot. Returns 0 if there is none of that name. */
+	private static int openCase(String from) {
+		CaseLoot.Kind kind = CaseLoot.Kind.of(from);
+		if (kind != null) cases.example(kind);
+		return kind == null ? 0 : 1;
+	}
+
+	/** Null until the mod has started. */
+	public static Cases cases() {
+		return cases;
+	}
+
+	/** Called for Escape. Returns whether it only skipped a case opening. */
+	public static boolean skipCase() {
+		if (cases == null || !cases.skip()) return false;
+		// Held a bit longer, it would open the pause menu.
+		closedWithEscape = true;
+		return true;
 	}
 
 	private static boolean closedWithEscape;

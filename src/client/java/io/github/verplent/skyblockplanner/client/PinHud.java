@@ -62,6 +62,7 @@ final class PinHud {
 		if (app.overlays().shown(Overlays.Kind.PINS)) drawPins(ui, false);
 		app.drawOverlays(ui, false, -1, -1);
 		Debug.draw(ui, app, start);
+		PlannerClient.cases().draw(ui, screen);
 		ui.end();
 	}
 

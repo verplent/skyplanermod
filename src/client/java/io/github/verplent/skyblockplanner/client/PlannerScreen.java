@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.CaseLoot;
 import io.github.verplent.skyblockplanner.Motion;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -2054,12 +2055,39 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 			at = setting("Notifications", app.notifications().on() ? "Pop-ups before events start, and when your Forge is done." : "Turned off.", left, at, right - left);
 			button("~open-notifications", "Open", right, start + ui.px(28), false, true, () -> openExtra("notifications"));
 
+			at = caseSettings(left, at, right);
+
 			at = setting("Desktop planner", PlannerApp.sharesWithDesktop()
 					? "Your pins are shared with the desktop planner on this computer."
 					: "Install the desktop planner to share your pins with it.", left, at, right - left);
-			at = setting("Commands", "/sp opens the planner, /sp <item> searches, /sp overlays edits the overlays.", left, at, right - left);
+			at = setting("Commands", "/sp opens the planner, /sp <item> searches, /sp overlays edits the overlays, /sp case shows a case opening.", left, at, right - left);
 			return at - ui.px(18);
 		});
+	}
+
+	/** One switch for each kind of loot that can be opened like a case, and a button to see how it looks. */
+	private int caseSettings(int left, int at, int right) {
+		Cases cases = PlannerClient.cases();
+		for (CaseLoot.Kind kind : CaseLoot.Kind.values()) {
+			boolean on = cases.on(kind);
+			int start = at;
+			at = setting("Case opening: " + kind.label, switch (kind) {
+				case NUCLEUS -> "The loot bundle rolls by like a case. The chat and the sounds wait until it has stopped.";
+				case VANGUARD -> "The loot of a Vanguard corpse rolls by. The chat and the sounds wait until it has stopped.";
+				case KUUDRA -> "A Free or Paid Chest rolls before you see what is in it.";
+				case DUNGEON -> "A chest of the Catacombs rolls before you see what is in it, also at Croesus.";
+			}, left, at, right - left);
+			toggle("~case:" + kind.key, on, right, start + ui.px(28), () -> cases.on(kind, !on));
+			button("~case-test:" + kind.key, "Test", right - ui.px(56), start + ui.px(28), false, true, () -> {
+				onClose();
+				cases.example(kind);
+			});
+		}
+		boolean sounds = cases.sounds();
+		int start = at;
+		at = setting("Case opening sounds", "A click for every item that goes by, and a sound when it stops. Escape skips the roll.", left, at, right - left);
+		toggle("~case-sounds", sounds, right, start + ui.px(28), () -> cases.sounds(!sounds));
+		return at;
 	}
 
 	/** What is typed as the player's name, before it is saved. */

@@ -22,9 +22,9 @@ import org.joml.Matrix3x2fc;
  */
 final class Shapes implements GuiElementRenderState {
 	private static final Identifier ID = Identifier.fromNamespaceAndPath("skyblock-planner", "shapes");
-	private static final int SIZE = 512;
+	static final int SIZE = 512;
 	/** Around the white spot, which rectangles take their color from. */
-	private static final int SPOT = 4;
+	static final int SPOT = 4;
 	/** Numbers per rectangle: its two corners and those of its part of the picture. */
 	private static final int STEP = 8;
 
@@ -105,9 +105,14 @@ final class Shapes implements GuiElementRenderState {
 		if (bounds == null) return null;
 		this.pose = pose;
 		this.scissor = scissor;
-		DynamicTexture shared = picture();
-		texture = TextureSetup.singleTexture(shared.getTextureView(), shared.getSampler());
+		texture = texture();
 		return this;
+	}
+
+	/** The picture, with its white spot at the top left. */
+	static TextureSetup texture() {
+		DynamicTexture shared = picture();
+		return TextureSetup.singleTexture(shared.getTextureView(), shared.getSampler());
 	}
 
 	// ---- The picture ----
