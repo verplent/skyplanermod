@@ -108,7 +108,7 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 	private static final double PRESS = 380;
 	private static final double CHOOSE = 220;
 	/** How long a group of the side menu takes to open or close. */
-	private static final double FOLD = 200;
+	private static final double FOLD = 420;
 	private static final double SCROLL = 55;
 	private static final double FILL = 650;
 	/** After this, nothing of a new page moves any more. */
@@ -783,6 +783,9 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 
 	/** Whether the entries of a group are drawn: smaller and further in. */
 	private boolean inGroup;
+	/** How far the group is open, and how many of its entries were drawn. They come one after another. */
+	private double groupPart = 1;
+	private int groupIndex;
 
 	/** All pages about mining, behind one entry that opens and closes. */
 	private int miningMenu(int x, int y, int w) {
@@ -791,8 +794,10 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		int middle = y + ui.px(18);
 		y = navEntry("mining", "Mining", "Mining", inside && !miningOpen, () -> miningOpen = !miningOpen, x, y, w);
 		ui.text(miningOpen ? "▾" : "▸", x + w - ui.px(22), middle, 14, Weight.MEDIUM, MUTED);
-		double part = Motion.both(motion.glow("mining-menu", miningOpen, FOLD));
-		if (part <= 0) return y;
+		groupPart = motion.glow("mining-menu", miningOpen, FOLD);
+		groupIndex = 0;
+		double part = Motion.out(groupPart);
+		if (groupPart <= 0) return y;
 		int shown = (int) Math.round(miningHeight * part);
 		if (part < 1) ui.scissor(window.x, y, topBar.x - window.x, Math.max(1, shown));
 		List<Control> others = next;
@@ -894,7 +899,12 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		}
 		double lit = motion.glow("nav:" + name, over(place) && !selected, HOVER_TIME);
 		double part = sideEntered(y);
-		if (part < 1) ui.layer(part, -ui.px(18) * (1 - part), 0);
+		if (inGroup && groupPart < 1) {
+			double come = Motion.out(Math.clamp(groupPart * 2.2 - 1.2 * Math.min(1, groupIndex / 16.0), 0, 1));
+			if (come < part) part = come;
+			groupIndex++;
+		}
+		if (part < 1) ui.layer(part, -ui.px(inGroup ? 36 : 18) * (1 - part), 0);
 		if (lit > 0) ui.round(x, y, w, h, ui.px(9), Motion.fade(0xFF1E1E21, lit));
 		int size = ui.px(inGroup ? 18 : 22);
 		int textX = ui.px(inGroup ? 48 : 44);

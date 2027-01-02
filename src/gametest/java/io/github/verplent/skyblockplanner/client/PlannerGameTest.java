@@ -395,6 +395,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(!screen().controlNames().contains("nav:hotm"), "The closed Mining group still shows its pages");
 		shot("menu-mining-closed");
 		clickPlanner("nav:mining");
+		shot("menu-mining-opening");
 		settle();
 		shot("menu-mining-open");
 		check(screen().controlNames().containsAll(List.of("nav:hotm", "nav:nucleus", "nav:recipes", "nav:trail:speed")), "The Mining group did not open: " + screen().controlNames());
