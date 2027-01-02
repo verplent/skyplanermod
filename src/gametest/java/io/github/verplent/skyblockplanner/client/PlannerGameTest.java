@@ -3,6 +3,7 @@ package io.github.verplent.skyblockplanner.client;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.verplent.skyblockplanner.Library;
 import io.github.verplent.skyblockplanner.PlannerData;
 import io.github.verplent.skyblockplanner.SharedProgress;
@@ -23,12 +24,14 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
@@ -47,10 +50,20 @@ public final class PlannerGameTest implements FabricClientGameTest {
 
 	private ClientGameTestContext context;
 	private boolean otherMod;
+	/** The searches that the server got. Hypixel has these commands, the game itself doesn't. */
+	private final List<String> searches = java.util.Collections.synchronizedList(new ArrayList<>());
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		this.context = context;
+		CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> {
+			for (String name : new String[] {"bz", "ahs"}) {
+				dispatcher.register(Commands.literal(name).then(Commands.argument("item", StringArgumentType.greedyString()).executes(command -> {
+					searches.add(command.getInput());
+					return 1;
+				})));
+			}
+		});
 		ClientTickEvents.START_CLIENT_TICK.register(client -> {
 			if (otherMod && client.gui.screen() == null && InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)) client.gui.setScreen(new OtherMenu());
 		});
@@ -107,6 +120,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			timed("filters", this::filters);
 			timed("search", this::search);
 			timed("itemPage", this::itemPage);
+			timed("market", this::market);
 			timed("pinned", this::pinned);
 			timed("hotmCalculator", this::hotmCalculator);
 			timed("playerInspector", this::playerInspector);
@@ -1096,6 +1110,30 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_4);
 		context.waitTicks(2);
 		check("Titanium Drill DR-X555".equals(screen().item()), "The mouse button for Back did not go back: " + screen().item());
+	}
+
+	/** An item's page looks it up in the Bazaar or the Auction House, and the planner makes room for it. */
+	private void market() {
+		lookUp(() -> screen().openItem("Hyperion"), "ahs Hyperion", "market-auctions");
+		lookUp(() -> screen().openItem("Scatha Pet — Epic"), "ahs ] Scatha", "market-pet");
+		lookUp(() -> screen().openEntry("ENCHANTED_DIAMOND"), "bz Enchanted Diamond", "market-bazaar");
+		lookUp(() -> screen().openEntry("ULTIMATE_FIRST_IMPRESSION;5"), "bz First Impression V", "market-long-name");
+		context.runOnClient(client -> screen().openEntry("ARACHNE_BOOTS"));
+		context.waitTicks(2);
+		check(!context.computeOnClient(client -> screen().controlNames().contains("~market")), "A soulbound item can be looked up");
+	}
+
+	private void lookUp(Runnable open, String command, String picture) {
+		searches.clear();
+		context.runOnClient(client -> open.run());
+		settle();
+		shot(picture);
+		clickPlanner("market");
+		check(!context.computeOnClient(client -> client.gui.screen() instanceof PlannerScreen), "The planner covers the market");
+		for (int i = 0; i < 100 && searches.isEmpty(); i++) context.waitTick();
+		check(searches.equals(List.of(command)), "Searched for " + searches + " instead of " + command);
+		press(InputConstants.KEY_RSHIFT);
+		context.waitForScreen(PlannerScreen.class);
 	}
 
 	private void pinned() {

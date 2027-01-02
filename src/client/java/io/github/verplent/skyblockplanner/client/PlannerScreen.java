@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.verplent.skyblockplanner.Library;
+import io.github.verplent.skyblockplanner.Market;
 import io.github.verplent.skyblockplanner.Materials;
 import io.github.verplent.skyblockplanner.Pages;
 import io.github.verplent.skyblockplanner.PlannerData;
@@ -1289,9 +1290,18 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 		Rectangle save = button("~save", saved ? "◆  Saved" : "◇  Save item", after, middle, false, false, () -> app.setSaved(found.id(), !saved));
 		if (!"MOB".equals(found.cat()) && !"NPC".equals(found.cat())) {
 			boolean tracked = app.values().isTracked(found.id());
-			button("~track", tracked ? "✓ Value tracked" : "Track value", save.x + save.width + ui.px(8), middle, false, false, () -> app.values().toggle(found.id()));
+			save = button("~track", tracked ? "✓ Value tracked" : "Track value", save.x + save.width + ui.px(8), middle, false, false, () -> app.values().toggle(found.id()));
 		}
-		y += ui.px(50) + ui.px(24);
+		y += ui.px(50);
+		Market.Search search = PlannerClient.market().search(found);
+		if (search != null) {
+			// Below the title if its name is too long for one more button next to it.
+			int next = save.x + save.width + ui.px(8);
+			boolean fits = next + marketWidth(search) <= x + w;
+			if (!fits) y += ui.px(14) + ui.px(40);
+			marketButton(search, fits ? next : x, fits ? middle : y - ui.px(20));
+		}
+		y += ui.px(24);
 
 		int gap = ui.px(16);
 		int left = Math.min(ui.px(360), w / 2);
@@ -1342,6 +1352,24 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 			}) + gap;
 		}
 		return petCard(PlannerClient.pages().petOf(found.id()), x, Math.max(detailsEnd, at - gap), w);
+	}
+
+	private static String marketText(Market.Search search) {
+		return "Open in " + search.place().label;
+	}
+
+	private int marketWidth(Market.Search search) {
+		return ui.textWidth(marketText(search), 14, Weight.MEDIUM) + ui.px(28);
+	}
+
+	/** Searches for the item in the Bazaar or the Auction House of the game, which opens in place of the planner. */
+	private void marketButton(Market.Search search, int x, int middle) {
+		Rectangle place = button("~market", marketText(search), x, middle, false, false, () -> {
+			var connection = minecraft.getConnection();
+			onClose();
+			if (connection != null) connection.sendCommand(search.command());
+		});
+		if (overContent(place)) tooltip = "/" + search.command() + " · needs a Booster Cookie";
 	}
 
 	/** Kat's prices and the stats of every rarity under the page of a pet. Nothing for other items. */
@@ -1611,8 +1639,15 @@ public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 			chip("Not made from other items", chipX, chips, false);
 		}
 		y += ui.px(26) + ui.px(14);
-		if (reference != null) {
-			button("~reference", "View item in the library", x, y + ui.px(20), false, false, () -> openEntry(reference.id()));
+		// Each rarity of a pet has its own recipe, like Mole Pet — Epic.
+		Market.Search search = PlannerClient.market().search(library.named(item.replaceFirst(" — \\w+$", "")));
+		if (reference != null || search != null) {
+			int buttonX = x;
+			if (reference != null) {
+				Rectangle view = button("~reference", "View item in the library", x, y + ui.px(20), false, false, () -> openEntry(reference.id()));
+				buttonX = view.x + view.width + ui.px(8);
+			}
+			if (search != null) marketButton(search, buttonX, y + ui.px(20));
 			y += ui.px(40) + ui.px(24);
 		}
 
