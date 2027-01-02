@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -32,7 +33,7 @@ import net.minecraft.network.chat.Component;
  * library with the details of every item, the recipes with what they take, the pinned items, the Player inspector, the
  * HOTM Calculator and the settings. All sizes are the desktop planner's, in pixels of the window, see {@link Ui}.
  */
-public final class PlannerScreen extends Screen {
+public final class PlannerScreen extends Screen implements PlannerApp.Leaving {
 	enum Page {
 		LIBRARY("Item library"), DETAIL("Item"), ITEM("Recipe"), PINNED("Pinned"), PLAYER("Player inspector"), HOTM("HOTM Calculator"), GUIDE("Guide"), TRAIL("Trail"), EXTRA("Page"),
 		SETTINGS("Settings");
@@ -97,10 +98,27 @@ public final class PlannerScreen extends Screen {
 	private static final int LIMIT = 40;
 	private static final int MISSING_PER_PIN = 8;
 
+	// How long the animations take, in milliseconds.
+	static final double OPEN = 240;
+	static final double CLOSE = 170;
+	private static final double ENTER = 260;
+	private static final double HOVER_TIME = 110;
+	private static final double SWITCH = 160;
+	private static final double UNFOLD = 140;
+	private static final double PRESS = 380;
+	private static final double CHOOSE = 220;
+	/** How long a group of the side menu takes to open or close. */
+	private static final double FOLD = 420;
+	private static final double SCROLL = 55;
+	private static final double FILL = 650;
+	/** After this, nothing of a new page moves any more. */
+	private static final double ENTERED = 800;
+
 	final PlannerApp app;
 	private final PlannerData data;
 	final Library library;
-	private Page page = Page.LIBRARY;
+	/** It always opens on the Overview. */
+	private Page page = Page.EXTRA;
 	/** The recipe item on the ITEM page, by name. */
 	private String item;
 	/** The library entry on the DETAIL page, by id. */
@@ -120,8 +138,34 @@ public final class PlannerScreen extends Screen {
 	boolean allSelected;
 	private List<Library.Entry> results = List.of();
 	private double scroll;
+	/** Where the page scrolls to. */
+	private double scrollTo;
 	private int maxScroll;
 	private double choiceScroll;
+	/** Moves everything that is animated, see also {@link #glow}. */
+	final Motion motion = new Motion();
+	/** How far the planner has opened, from 0 to 1. It goes back to 0 over the game after it was closed. */
+	private double opened;
+	private boolean closing;
+	/** For so long the planner and its page have been open, in milliseconds. */
+	private double openFor;
+	private double pageFor;
+	/** 1 when the page came with a click, -1 when it came with Back, 0 when it came with the planner. */
+	private int direction;
+	/** Whether a card is drawn inside of another one, which already moves. */
+	private boolean inCard;
+	/** The last click on a control: its name, where in it, and for how long it has been there. */
+	private String pressed;
+	private int pressedX;
+	private int pressedY;
+	private double pressedFor;
+	/** The chosen entry of the side menu, and where its background comes from. */
+	private String chosen;
+	private int chosenY;
+	private double chosenFrom;
+	private double chosenPart;
+	private String foundChosen;
+	private int foundChosenY;
 	double mouseX = -1;
 	double mouseY = -1;
 	private List<Control> controls = new ArrayList<>();
@@ -161,7 +205,7 @@ public final class PlannerScreen extends Screen {
 	final TrailPage trailPage;
 	final ExtraPage extraPage;
 	/** The Nucleus Calculator, Kat pet care or the Museum on the EXTRA page. */
-	private String extra = "nucleus";
+	private String extra = "home";
 	/** What a page draws at the top of the content after the page, while it scrolls. */
 	Runnable pinned;
 	/** The trail, or another Mining page, on the TRAIL page, like speed. */
@@ -169,10 +213,11 @@ public final class PlannerScreen extends Screen {
 	/** The page of a skill, a boss or an area on the GUIDE page, like FARMING. */
 	private String guide;
 	private double sideScroll;
+	private double sideScrollTo;
 
 	/** How far the side menu is scrolled, for tests. */
 	double sideScroll() {
-		return sideScroll;
+		return sideScrollTo;
 	}
 	private int sideMax;
 	private Rectangle sideList = new Rectangle();
@@ -204,12 +249,32 @@ public final class PlannerScreen extends Screen {
 	protected void init() {
 		minecraft.textInputManager().startTextInput(this);
 		app.me().opened();
+		// The game also calls this when the size of the window changes.
+		opened = Math.max(opened, app.stay());
+		closing = false;
 	}
 
 	@Override
 	public void removed() {
 		minecraft.textInputManager().stopTextInput(this);
 		OpenKey.chosen(null);
+		// The game goes on at once. The planner only fades away over it.
+		closing = true;
+		mouseX = mouseY = -1;
+		dragging = null;
+		draggingWindow = draggingTimer = false;
+		app.leave(this);
+	}
+
+	@Override
+	public boolean drawLeaving(Ui ui) {
+		draw(ui);
+		return opened > 0;
+	}
+
+	@Override
+	public double opened() {
+		return opened;
 	}
 
 	// ---- For the game test ----
@@ -248,6 +313,11 @@ public final class PlannerScreen extends Screen {
 	}
 
 	double scrolled() {
+		return scrollTo;
+	}
+
+	/** Where the page is right now, on its way to {@link #scrolled}. */
+	double shownScroll() {
 		return scroll;
 	}
 
@@ -265,10 +335,12 @@ public final class PlannerScreen extends Screen {
 		if (to.equals(route())) return;
 		back.push(route());
 		forward.clear();
-		enter(to);
+		enter(to, 1);
 	}
 
-	private void enter(Route to) {
+	private void enter(Route to, int direction) {
+		this.direction = direction;
+		pageFor = 0;
 		page = to.page;
 		if (to.page == Page.ITEM) {
 			item = to.key;
@@ -282,7 +354,7 @@ public final class PlannerScreen extends Screen {
 		} else if (to.page == Page.EXTRA) {
 			extra = to.key;
 		}
-		scroll = 0;
+		scroll = scrollTo = 0;
 		choosing = null;
 		openFolds.clear();
 		allSelected = false;
@@ -349,13 +421,13 @@ public final class PlannerScreen extends Screen {
 	private void back() {
 		if (back.isEmpty()) return;
 		forward.push(route());
-		enter(back.pop());
+		enter(back.pop(), -1);
 	}
 
 	private void forward() {
 		if (forward.isEmpty()) return;
 		back.push(route());
-		enter(forward.pop());
+		enter(forward.pop(), 1);
 	}
 
 	/** Opens a web page after the game's own question whether to. */
@@ -406,7 +478,7 @@ public final class PlannerScreen extends Screen {
 		query = text;
 		allSelected = false;
 		if (page != Page.LIBRARY) show(Page.LIBRARY);
-		scroll = 0;
+		scroll = scrollTo = 0;
 		limit = LIMIT;
 		updateResults();
 	}
@@ -432,19 +504,45 @@ public final class PlannerScreen extends Screen {
 	@Override
 	public void extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {
 		// Glass lets the game show through, as the desktop's lets the desktop show.
-		if (!Theme.look().theme.equals("glass")) graphics.fill(0, 0, width, height, 0x60000000);
+		if (!Theme.look().theme.equals("glass")) graphics.fill(0, 0, width, height, Motion.fade(0x60000000, opened));
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {
 		super.extractRenderState(graphics, x, y, delta);
-		ui = new Ui(graphics);
+		long start = System.nanoTime();
+		Ui ui = new Ui(graphics);
+		app.motion.frame(System.nanoTime());
+		draw(ui);
+		app.drawOverlays(ui, true, mouseX, mouseY);
+		lastTimer = app.place(ui, Overlays.Kind.TIMER);
+		if (late != null) unfold("late", 0, late);
+		if (tooltip != null) unfold("tooltip", 0, () -> drawTooltip(tooltip));
+		Debug.draw(ui, app, start);
+		ui.end();
+	}
+
+	/** Everything of the planner but the overlays and tooltips. Also draws it while it closes, when it is no longer the game's screen. */
+	private void draw(Ui ui) {
+		this.ui = ui;
+		motion.frame(System.nanoTime());
+		opened = Motion.approach(opened, closing ? 0 : 1, motion.passed() / (closing ? CLOSE : OPEN));
+		openFor += motion.passed();
+		pageFor += motion.passed();
+		ui.filled = Motion.on() ? Motion.out((pageFor - 80) / FILL) : 1;
+		scroll = Motion.follow(scroll, scrollTo, SCROLL, motion.passed());
+		sideScroll = Motion.follow(sideScroll, sideScrollTo, SCROLL, motion.passed());
 		next = new ArrayList<>();
 		popup = new ArrayList<>();
 		tooltip = null;
 		late = null;
 		over = null;
 		place();
+		if (opened < 1) {
+			// While it closes, the game no longer asks for the background.
+			if (closing && !Theme.look().theme.equals("glass")) ui.fill(0, 0, ui.width, ui.height, Motion.fade(0x60000000, opened));
+			ui.layer(Motion.out(opened), 0, ui.px(22) * (1 - Motion.out(opened)), 0.93 + 0.07 * Motion.back(opened), window.getCenterX(), window.getCenterY());
+		}
 		ui.box(window.x, window.y, window.width, window.height, ui.px(12), BG, EDGE);
 		drawSidebar();
 		drawTopBar();
@@ -453,6 +551,8 @@ public final class PlannerScreen extends Screen {
 		int left = content.x + ui.px(PAD);
 		int width = content.width - 2 * ui.px(PAD);
 		int top = content.y + ui.px(PAD) - (int) scroll;
+		boolean entering = Motion.on() && pageFor < ENTER;
+		if (entering) ui.layer(Motion.out(pageFor / ENTER * 1.6), direction * ui.px(26) * (1 - Motion.out(pageFor / ENTER)), 0);
 		int bottom = switch (page) {
 			case LIBRARY -> drawLibrary(left, top, width);
 			case DETAIL -> drawDetail(left, top, width);
@@ -468,9 +568,11 @@ public final class PlannerScreen extends Screen {
 		// A page's header that stays at the top while the page scrolls under it.
 		if (pinned != null) pinned.run();
 		pinned = null;
+		if (entering) ui.endLayer();
 		ui.endScissor();
 		maxScroll = Math.max(0, bottom + ui.px(PAD) + (int) scroll - content.y - content.height);
 		scroll = Math.clamp(scroll, 0, maxScroll);
+		scrollTo = Math.clamp(scrollTo, 0, maxScroll);
 		if (maxScroll > 0) {
 			int track = content.height - ui.px(8);
 			int thumb = Math.max(ui.px(30), track * content.height / (content.height + maxScroll));
@@ -479,17 +581,105 @@ public final class PlannerScreen extends Screen {
 		}
 		// Only what can be seen can be clicked.
 		next.removeIf(control -> control.name.startsWith("~") && !content.intersects(control.place));
-		drawChoices();
-		if (over != null) over.run();
+		drawPress();
+		if (choosing != null) unfold("choices", -1, this::drawChoices);
+		if (over != null) unfold("over", -1, over);
 		List<Control> all = new ArrayList<>(popup);
 		all.addAll(next);
 		controls = all;
+		if (ui.layered()) ui.endLayer();
+	}
 
-		app.drawOverlays(ui, true, mouseX, mouseY);
-		lastTimer = app.place(ui, Overlays.Kind.TIMER);
-		if (late != null) late.run();
-		if (tooltip != null) drawTooltip(tooltip);
-		ui.end();
+	// ---- Animations ----
+
+	/** Lets something appear over the page. @param from -1 if it comes from above, 0 if it only fades in */
+	private void unfold(String name, int from, Runnable drawing) {
+		double part = Motion.out(motion.appear(name, UNFOLD));
+		if (part >= 1) {
+			drawing.run();
+			return;
+		}
+		ui.layer(part, 0, from * ui.px(10) * (1 - part));
+		drawing.run();
+		ui.endLayer();
+	}
+
+	/** The color of something on the page that lights up under the mouse. */
+	int glow(Rectangle place, int color, int lit) {
+		return Theme.mix(color, lit, glow(place, overContent(place)));
+	}
+
+	/** How far it has lit up, from 0 to 1. It is known by its place on the page, which stays the same while that scrolls. */
+	private double glow(Rectangle place, boolean lit) {
+		return motion.glow((long) place.x << 40 ^ (long) (place.y + (int) scroll) << 16 ^ place.width, lit, HOVER_TIME);
+	}
+
+	/** How far something at this place of a new page has come in, from 0 to 1. From the top left to the bottom right. */
+	private double entered(int x, int y) {
+		if (!Motion.on() || pageFor >= ENTERED) return 1;
+		double down = Math.clamp((double) (y - content.y) / Math.max(1, content.height), 0, 1);
+		double across = Math.clamp((double) (x - content.x) / Math.max(1, content.width), 0, 1);
+		return Motion.out((pageFor - 190 * down - 110 * across) / ENTER);
+	}
+
+	/** A ring of light that spreads from where a control was clicked. */
+	private void drawPress() {
+		if (pressed == null) return;
+		pressedFor += motion.passed();
+		Control control = next.stream().filter(one -> one.name.equals(pressed)).findFirst().orElse(null);
+		if (!Motion.on() || control == null || pressedFor >= PRESS) {
+			pressed = null;
+			return;
+		}
+		double part = pressedFor / PRESS;
+		Rectangle clip = control.name.startsWith("~") ? control.place.intersection(content) : control.place;
+		if (clip.isEmpty()) return;
+		// Always the same circle, only larger, because every size of a circle needs its own picture.
+		int r = ui.px(32);
+		int x = control.place.x + pressedX;
+		int y = control.place.y + pressedY;
+		double grow = Math.hypot(control.place.width, control.place.height) / r * (0.15 + 0.85 * Motion.out(part));
+		ui.scissor(clip.x, clip.y, clip.width, clip.height);
+		ui.layer(1 - part, 0, 0, grow, x, y);
+		ui.round(x - r, y - r, 2 * r, 2 * r, r, 0x3CFFFFFF);
+		ui.endLayer();
+		ui.endScissor();
+	}
+
+	private void press(Control control) {
+		// What takes text gets a caret instead.
+		if (control.name.contains("search") || control.name.startsWith("~text:") || control.name.startsWith("~number:")) return;
+		pressed = control.name;
+		pressedX = (int) mouseX - control.place.x;
+		pressedY = (int) mouseY - control.place.y;
+		pressedFor = 0;
+	}
+
+	/** How far an entry of the side menu has come in from the left, from 0 to 1. */
+	private double sideEntered(int y) {
+		if (!Motion.on() || openFor >= ENTERED) return 1;
+		return Motion.out((openFor - 60 - 260 * Math.clamp((double) (y - window.y) / Math.max(1, window.height), 0, 1)) / ENTER);
+	}
+
+	/** The background of the chosen entry slides to the next one. It is drawn before the entries, so it is where they were in the last frame. */
+	private void drawChosen(int x, int w) {
+		chosenPart = Motion.approach(chosenPart, 1, motion.passed() / CHOOSE);
+		if (chosen == null) return;
+		int y = (int) Math.round(chosenFrom + (chosenY - chosenFrom) * Motion.out(chosenPart)) - (int) sideScroll;
+		double part = sideEntered(y);
+		if (part < 1) ui.layer(part, -ui.px(18) * (1 - part), 0);
+		ui.round(x, y, w, ui.px(36), ui.px(9), SELECTED);
+		if (part < 1) ui.endLayer();
+	}
+
+	private void moveChosen() {
+		if (!java.util.Objects.equals(chosen, foundChosen)) {
+			chosenFrom = chosen == null ? foundChosenY : chosenFrom + (chosenY - chosenFrom) * Motion.out(chosenPart);
+			chosenPart = 0;
+			chosen = foundChosen;
+		}
+		chosenY = foundChosenY;
+		foundChosen = null;
 	}
 
 	private void place() {
@@ -547,6 +737,7 @@ public final class PlannerScreen extends Screen {
 		next = new ArrayList<>();
 		int top = y;
 		y -= (int) sideScroll;
+		drawChosen(x, w);
 		String pins = app.pins().isEmpty() ? "" : " (" + app.pins().size() + ")";
 		y = extraEntry("home", x, y, w);
 		y = navEntry("library", "Item library", "Item library", page == Page.LIBRARY || page == Page.DETAIL || page == Page.ITEM, () -> show(Page.LIBRARY), x, y, w);
@@ -556,14 +747,9 @@ public final class PlannerScreen extends Screen {
 		y = extraEntry("museum", x, y, w);
 		y = extraEntry("kat", x, y, w);
 		y = extraEntry("values", x, y, w);
-		y = navHeading("Mining tools", x, y);
-		y = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
-		y = extraEntry("nucleus", x, y, w);
+		y = navHeading("Dyes & skins", x, y);
 		y = extraEntry("dye", x, y, w);
-		y = recipeMenu(x, y, w);
-		y = navHeading("Trails", x, y);
-		for (String key : trailPage.menu()) y = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), page == Page.TRAIL && trailPage.selected(key, trail),
-				() -> openTrail(key), x, y, w);
+		y = miningMenu(x, y + ui.px(14), w);
 		y = navHeading("In the game", x, y);
 		y = navEntry("timer", "Event calendar", "Timer: " + (app.timer().open() ? "on" : "off"), false, () -> app.timer().toggleOpen(), x, y, w);
 		y = navEntry("overlays", "Overview", "Overlays", false, this::editOverlays, x, y, w);
@@ -574,8 +760,10 @@ public final class PlannerScreen extends Screen {
 		y = navHeading("About", x, y);
 		y = guideEntry("sources", x, y, w);
 		ui.endScissor();
+		moveChosen();
 		sideMax = Math.max(0, y + (int) sideScroll - top - sideList.height);
 		sideScroll = Math.clamp(sideScroll, 0, sideMax);
+		sideScrollTo = Math.clamp(sideScrollTo, 0, sideMax);
 		for (Control control : next) if (sideList.intersects(control.place)) before.add(new Control(control.name, control.place.intersection(sideList), control.action));
 		next = before;
 		if (sideMax > 0) {
@@ -583,6 +771,58 @@ public final class PlannerScreen extends Screen {
 			int thumb = Math.max(ui.px(30), track * sideList.height / (sideList.height + sideMax));
 			ui.round(window.x + side - ui.px(8), sideList.y + ui.px(4) + (int) ((track - thumb) * sideScroll / sideMax), ui.px(4), thumb, ui.px(2), 0x40FFFFFF);
 		}
+	}
+
+	/** Whether the Mining group of the side menu is open, and how tall its entries were in the last frame. */
+	private boolean miningOpen;
+	private int miningHeight;
+
+	boolean miningOpen() {
+		return miningOpen;
+	}
+
+	/** Whether the entries of a group are drawn: smaller and further in. */
+	private boolean inGroup;
+	/** How far the group is open, and how many of its entries were drawn. They come one after another. */
+	private double groupPart = 1;
+	private int groupIndex;
+
+	/** All pages about mining, behind one entry that opens and closes. */
+	private int miningMenu(int x, int y, int w) {
+		// While it is closed, it is lit for the page inside it.
+		boolean inside = page == Page.HOTM || page == Page.TRAIL && !"calendar".equals(trail) || page == Page.EXTRA && "nucleus".equals(extra);
+		int middle = y + ui.px(18);
+		y = navEntry("mining", "Mining", "Mining", inside && !miningOpen, () -> miningOpen = !miningOpen, x, y, w);
+		ui.text(miningOpen ? "▾" : "▸", x + w - ui.px(22), middle, 14, Weight.MEDIUM, MUTED);
+		groupPart = motion.glow("mining-menu", miningOpen, FOLD);
+		groupIndex = 0;
+		double part = Motion.out(groupPart);
+		if (groupPart <= 0) return y;
+		int shown = (int) Math.round(miningHeight * part);
+		if (part < 1) ui.scissor(window.x, y, topBar.x - window.x, Math.max(1, shown));
+		List<Control> others = next;
+		next = new ArrayList<>();
+		inGroup = true;
+		int end = navEntry("hotm", "HOTM Calculator", "HOTM Calculator", miningOpen && page == Page.HOTM, () -> show(Page.HOTM), x, y, w);
+		end = navEntry("nucleus", "Nucleus Calculator", "Nucleus Calculator", miningOpen && page == Page.EXTRA && "nucleus".equals(extra), () -> openExtra("nucleus"), x, end, w);
+		end = recipeMenu(x, end, w);
+		for (String key : trailPage.menu()) {
+			// The calendar is at the top, because it is not only about mining.
+			if (key.equals("calendar")) continue;
+			end = navEntry("trail:" + key, trailPage.menuLabel(key), trailPage.menuLabel(key), miningOpen && page == Page.TRAIL && trailPage.selected(key, trail), () -> openTrail(key), x, end, w);
+		}
+		inGroup = false;
+		List<Control> entries = next;
+		next = others;
+		miningHeight = end - y;
+		if (part >= 1) {
+			next.addAll(entries);
+			return end;
+		}
+		ui.endScissor();
+		Rectangle clip = new Rectangle(window.x, y, topBar.x - window.x, shown);
+		for (Control control : entries) if (clip.intersects(control.place)) next.add(new Control(control.name, control.place.intersection(clip), control.action));
+		return y + shown;
 	}
 
 	/** Which parts of the Recipes menu are open: "" for the menu, else a category. */
@@ -653,9 +893,25 @@ public final class PlannerScreen extends Screen {
 	private int navEntry(String name, String icon, String text, boolean selected, Runnable action, int x, int y, int w) {
 		int h = ui.px(36);
 		Rectangle place = new Rectangle(x, y, w, h);
-		if (selected || over(place)) ui.round(x, y, w, h, ui.px(9), selected ? SELECTED : 0xFF1E1E21);
-		ui.icon(library.navIcon(icon), x + ui.px(11), y + (h - ui.px(22)) / 2, ui.px(22));
-		ui.text(ui.cut(text, w - ui.px(54), 14, Weight.MEDIUM), x + ui.px(44), y + h / 2, 14, Weight.MEDIUM, selected ? 0xFFFFFFFF : NAV);
+		if (selected) {
+			foundChosen = name;
+			foundChosenY = y + (int) sideScroll;
+		}
+		double lit = motion.glow("nav:" + name, over(place) && !selected, HOVER_TIME);
+		double part = sideEntered(y);
+		if (inGroup && groupPart < 1) {
+			double come = Motion.out(Math.clamp(groupPart * 2.2 - 1.2 * Math.min(1, groupIndex / 16.0), 0, 1));
+			if (come < part) part = come;
+			groupIndex++;
+		}
+		if (part < 1) ui.layer(part, -ui.px(inGroup ? 36 : 18) * (1 - part), 0);
+		if (lit > 0) ui.round(x, y, w, h, ui.px(9), Motion.fade(0xFF1E1E21, lit));
+		int size = ui.px(inGroup ? 18 : 22);
+		int textX = ui.px(inGroup ? 48 : 44);
+		int textSize = inGroup ? 13 : 14;
+		ui.icon(library.navIcon(icon), x + ui.px(inGroup ? 22 : 11), y + (h - size) / 2, size);
+		ui.text(ui.cut(text, w - textX - ui.px(6), textSize, Weight.MEDIUM), x + textX, y + h / 2, textSize, Weight.MEDIUM, selected ? 0xFFFFFFFF : NAV);
+		if (part < 1) ui.endLayer();
 		next.add(new Control("nav:" + name, place, action));
 		return y + h + ui.px(2);
 	}
@@ -720,7 +976,7 @@ public final class PlannerScreen extends Screen {
 	private Rectangle squareButton(String name, int x, int middle, int size, boolean enabled, Runnable action) {
 		Rectangle place = new Rectangle(x, middle - size / 2, size, size);
 		boolean hover = enabled && over(place);
-		ui.box(place.x, place.y, size, size, ui.px(9), hover ? HOVER : SURFACE, EDGE);
+		ui.box(place.x, place.y, size, size, ui.px(9), Theme.mix(SURFACE, HOVER, motion.glow(name, hover, HOVER_TIME)), EDGE);
 		next.add(new Control(name, place, enabled ? action : () -> {
 		}));
 		return place;
@@ -808,8 +1064,15 @@ public final class PlannerScreen extends Screen {
 		next = real;
 		// Far out of sight, only the place counts.
 		if (y > content.y + content.height + ui.px(200) || bottom + pad < content.y - ui.px(200)) return bottom + pad;
+		double part = inCard ? 1 : entered(content.x, y);
+		boolean outer = !inCard;
+		inCard = true;
+		if (part < 1) ui.layer(part, 0, ui.px(24) * (1 - part));
 		ui.box(x, y, w, bottom - y + pad, ui.px(12), CARD, EDGE);
-		return body.draw(y + pad) + pad;
+		int end = body.draw(y + pad) + pad;
+		if (part < 1) ui.endLayer();
+		if (outer) inCard = false;
+		return end;
 	}
 
 	void cardTitle(String text, int x, int y) {
@@ -821,9 +1084,8 @@ public final class PlannerScreen extends Screen {
 		int w = ui.textWidth(text, 14, Weight.MEDIUM) + ui.px(28);
 		int h = ui.px(40);
 		Rectangle place = new Rectangle(alignRight ? x - w : x, middle - h / 2, w, h);
-		boolean hover = overContent(place);
-		if (main) ui.round(place.x, place.y, w, h, ui.px(9), hover ? ACCENT_HOVER : ACCENT);
-		else ui.box(place.x, place.y, w, h, ui.px(9), hover ? HOVER : SURFACE, EDGE);
+		if (main) ui.round(place.x, place.y, w, h, ui.px(9), glow(place, ACCENT, ACCENT_HOVER));
+		else ui.box(place.x, place.y, w, h, ui.px(9), glow(place, SURFACE, HOVER), EDGE);
 		ui.text(text, place.x + ui.px(14), middle, 14, Weight.MEDIUM, main ? ON_ACCENT : TEXT);
 		next.add(new Control(name, place, action));
 		return place;
@@ -865,7 +1127,9 @@ public final class PlannerScreen extends Screen {
 	/** A tile of the library: icon, name and rarity. Returns its height. */
 	private int tile(Library.Entry found, String text, int x, int y, int w, int h, Runnable action) {
 		Rectangle place = new Rectangle(x, y, w, h);
-		ui.box(x, y, w, h, ui.px(10), overContent(place) ? HOVER : SURFACE, EDGE);
+		double part = entered(x, y);
+		if (part < 1) ui.layer(part, 0, 0, 0.9 + 0.1 * part, place.getCenterX(), place.getCenterY());
+		ui.box(x, y, w, h, ui.px(10), glow(place, SURFACE, HOVER), EDGE);
 		ui.icon(found.icon(), x + ui.px(13), y + (h - ui.px(32)) / 2, ui.px(32));
 		String tag = found.tag();
 		int tagWidth = tag.isEmpty() ? 0 : ui.textWidth(tag, 10, Weight.BOLD) + ui.px(10);
@@ -876,6 +1140,7 @@ public final class PlannerScreen extends Screen {
 		int top = y + h / 2 - (lines.size() - 1) * lineHeight / 2;
 		for (int i = 0; i < lines.size(); i++) ui.text(lines.get(i), x + ui.px(57), top + i * lineHeight, 14, Weight.MEDIUM, 0xFFF5F5F6);
 		if (!tag.isEmpty()) ui.text(tag, x + w - ui.px(12) - tagWidth + ui.px(10), y + h / 2, 10, Weight.BOLD, Ui.libraryTier(found.tier()));
+		if (part < 1) ui.endLayer();
 		next.add(new Control("~tile:" + found.id(), place, action));
 		return h;
 	}
@@ -961,7 +1226,7 @@ public final class PlannerScreen extends Screen {
 		ui.text(label, x, y + ui.px(7), 13, Weight.REGULAR, MUTED);
 		Rectangle box = new Rectangle(x, y + ui.px(18), w, ui.px(36));
 		boolean open = name.equals(choosing);
-		ui.box(box.x, box.y, w, box.height, ui.px(9), overContent(box) ? HOVER : SURFACE, open ? ACCENT : EDGE);
+		ui.box(box.x, box.y, w, box.height, ui.px(9), glow(box, SURFACE, HOVER), open ? ACCENT : EDGE);
 		ui.text(value.isEmpty() ? "All" : value.replace('_', ' '), box.x + ui.px(10), (int) box.getCenterY(), 14, Weight.REGULAR, TEXT);
 		ui.text("▾", box.x + w - ui.px(22), (int) box.getCenterY(), 14, Weight.REGULAR, MUTED);
 		next.add(new Control("~filter:" + name, box, () -> {
@@ -1132,7 +1397,7 @@ public final class PlannerScreen extends Screen {
 		int h = ui.px(48);
 		Rectangle head = new Rectangle(x, y, w, h);
 		if (!open) {
-			ui.box(x, y, w, h, ui.px(10), overContent(head) ? HOVER : SURFACE, EDGE);
+			ui.box(x, y, w, h, ui.px(10), glow(head, SURFACE, HOVER), EDGE);
 			ui.text(title, x + ui.px(12), y + h / 2, 14, Weight.MEDIUM, TEXT);
 			ui.text("▾", x + w - ui.px(24), y + h / 2, 14, Weight.REGULAR, MUTED);
 			next.add(new Control("~fold:" + title, head, () -> openFolds.add(key)));
@@ -1325,7 +1590,7 @@ public final class PlannerScreen extends Screen {
 		boolean pinned = app.pinned(item);
 		String name = item;
 		Rectangle pin = new Rectangle(end, middle - ui.px(16), ui.px(32), ui.px(32));
-		ui.box(pin.x, pin.y, pin.width, pin.height, ui.px(8), pinned ? SELECTED : overContent(pin) ? HOVER : SURFACE, pinned ? ACCENT : EDGE);
+		ui.box(pin.x, pin.y, pin.width, pin.height, ui.px(8), pinned ? SELECTED : glow(pin, SURFACE, HOVER), pinned ? ACCENT : EDGE);
 		ui.text(pinned ? "◆" : "◇", pin.x + pin.width / 2 - ui.textWidth("◆", 14, Weight.MEDIUM) / 2, middle, 14, Weight.MEDIUM, pinned ? ACCENT : TEXT);
 		next.add(new Control("~pin", pin, () -> app.pin(name, !pinned)));
 		if (overContent(pin)) tooltip = pinned ? "Unpin" : "Pin, to see what it still takes while playing";
@@ -1497,7 +1762,7 @@ public final class PlannerScreen extends Screen {
 		y += ui.px(34);
 		int h = ui.px(8);
 		ui.round(x, y, w, h, h / 2, 0xFF2A2A2F);
-		if (share > 0) ui.round(x, y, Math.max(h, (int) (w * share)), h, h / 2, share >= 1 ? DONE : ACCENT);
+		if (share > 0) ui.round(x, y, Math.max(h, (int) (w * share * ui.filled)), h, h / 2, share >= 1 ? DONE : ACCENT);
 		y += h + ui.px(14);
 		ui.text(plan == null ? "Not made from other items." : carried + " of " + types + " material types carried", x, y + ui.px(6), 12, Weight.REGULAR, MUTED);
 		y += ui.px(24);
@@ -1677,7 +1942,7 @@ public final class PlannerScreen extends Screen {
 		at += ui.px(48) + ui.px(4);
 		int barH = ui.px(6);
 		ui.round(x + pad, at, w - 2 * pad, barH, barH / 2, 0xFF2A2A2F);
-		if (share > 0) ui.round(x + pad, at, Math.max(barH, (int) ((w - 2 * pad) * share)), barH, barH / 2, ready ? DONE : ACCENT);
+		if (share > 0) ui.round(x + pad, at, Math.max(barH, (int) ((w - 2 * pad) * share * ui.filled)), barH, barH / 2, ready ? DONE : ACCENT);
 		at += ui.px(14);
 		int half = (w - 2 * pad) / 2;
 		for (int i = 0; i < shown; i++) {
@@ -1728,6 +1993,11 @@ public final class PlannerScreen extends Screen {
 			Rectangle bigger = button("~size+", "+", right, start + ui.px(28), false, true, () -> app.zoom(1));
 			Rectangle smaller = button("~size-", "-", bigger.x - ui.px(8), start + ui.px(28), false, true, () -> app.zoom(-1));
 			if (percent != 100) button("~size-reset", "Reset", smaller.x - ui.px(8), start + ui.px(28), false, true, () -> app.zoom(0));
+
+			boolean animated = Motion.on();
+			start = at;
+			at = setting("Animations", "The planner opens, closes and moves smoothly, and so do the overlays.", left, at, right - left);
+			toggle("~animations", animated, right, start + ui.px(28), () -> app.animations(!animated));
 
 			start = at;
 			at = setting("Overlays over the game", "The pinned items, the timer and the pop-ups: on or off, place and background.", left, at, right - left);
@@ -1859,9 +2129,11 @@ public final class PlannerScreen extends Screen {
 		int w = ui.px(44);
 		int h = ui.px(24);
 		Rectangle place = new Rectangle(right - w, middle - h / 2, w, h);
-		ui.round(place.x, place.y, w, h, h / 2, on ? ACCENT : 0xFF3A3A40);
+		double part = Motion.both(motion.toward("switch:" + name, on ? 1 : 0, SWITCH, on ? 1 : 0));
+		ui.round(place.x, place.y, w, h, h / 2, Theme.mix(0xFF3A3A40, ACCENT, part));
 		int knob = h - ui.px(6);
-		ui.round(on ? place.x + w - knob - ui.px(3) : place.x + ui.px(3), place.y + ui.px(3), knob, knob, knob / 2, on ? ON_ACCENT : TEXT);
+		int way = w - knob - 2 * ui.px(3);
+		ui.round(place.x + ui.px(3) + (int) Math.round(way * part), place.y + ui.px(3), knob, knob, knob / 2, Theme.mix(TEXT, ON_ACCENT, part));
 		next.add(new Control(name, place, action));
 	}
 
@@ -1941,6 +2213,7 @@ public final class PlannerScreen extends Screen {
 				return true;
 			}
 			if (field instanceof Kit.Box && !control.name.startsWith("~number:") && !control.name.startsWith("~text:")) field = null;
+			press(control);
 			control.action.run();
 			return true;
 		}
@@ -2002,10 +2275,10 @@ public final class PlannerScreen extends Screen {
 		if (kit.scrollChoices(amount)) return true;
 		if (pageChoicesOpen()) return true;
 		if (sideList.contains(pixelsX(x), pixelsY(y))) {
-			sideScroll = Math.clamp(sideScroll - amount * Ui.measuring().px(64), 0, sideMax);
+			sideScrollTo = Math.clamp(sideScrollTo - amount * Ui.measuring().px(64), 0, sideMax);
 			return true;
 		}
-		scroll = Math.clamp(scroll - amount * Ui.measuring().px(64), 0, maxScroll);
+		scrollTo = Math.clamp(scrollTo - amount * Ui.measuring().px(64), 0, maxScroll);
 		return true;
 	}
 
@@ -2025,7 +2298,10 @@ public final class PlannerScreen extends Screen {
 		if (event.isEscape()) {
 			if (pageChoicesOpen()) closePageChoices();
 			else if (choosing != null) choosing = null;
-			else onClose();
+			else {
+				PlannerClient.closedWithEscape();
+				onClose();
+			}
 			return true;
 		}
 		if (minecraft.hasControlDown()) {
@@ -2057,12 +2333,12 @@ public final class PlannerScreen extends Screen {
 				else if (calculation != null) copyCalculation();
 				else if (page == Page.LIBRARY && !results.isEmpty()) openEntry(results.getFirst().id());
 			}
-			case InputConstants.KEY_DOWN -> scroll = Math.min(maxScroll, scroll + step);
-			case InputConstants.KEY_UP -> scroll = Math.max(0, scroll - step);
-			case InputConstants.KEY_PAGEDOWN -> scroll = Math.min(maxScroll, scroll + 10 * step);
-			case InputConstants.KEY_PAGEUP -> scroll = Math.max(0, scroll - 10 * step);
-			case InputConstants.KEY_HOME -> scroll = 0;
-			case InputConstants.KEY_END -> scroll = maxScroll;
+			case InputConstants.KEY_DOWN -> scrollTo = Math.min(maxScroll, scrollTo + step);
+			case InputConstants.KEY_UP -> scrollTo = Math.max(0, scrollTo - step);
+			case InputConstants.KEY_PAGEDOWN -> scrollTo = Math.min(maxScroll, scrollTo + 10 * step);
+			case InputConstants.KEY_PAGEUP -> scrollTo = Math.max(0, scrollTo - 10 * step);
+			case InputConstants.KEY_HOME -> scrollTo = 0;
+			case InputConstants.KEY_END -> scrollTo = maxScroll;
 			default -> {
 			}
 		}

@@ -72,11 +72,22 @@ public final class PlannerGameTest implements FabricClientGameTest {
 				return;
 			}
 
+			if (System.getenv("SKYBLOCK_PLANNER_ANIMATIONS") != null) {
+				animations();
+				return;
+			}
+			// The other parts click where something is as soon as it is there.
+			context.runOnClient(client -> app().animations(false));
+
 			// Nothing to download or start: the planner is there at once.
 			press(InputConstants.KEY_RSHIFT);
 			context.waitForScreen(PlannerScreen.class);
 			// The new diamonds unlock recipes, and the pop-ups about that would cover the planner.
 			context.runOnClient(client -> client.gui.toastManager().clear());
+			settle();
+			check(screen().page() == PlannerScreen.Page.EXTRA && "home".equals(screen().extra()), "The planner does not open on the Overview");
+			shot("opened");
+			clickPlanner("nav:library");
 			settle();
 			shot("library");
 			getsLetters();
@@ -101,6 +112,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			timed("guidePages", this::guidePages);
 			timed("trailPages", this::trailPages);
 			timed("dyeAndCalculator", this::dyeAndCalculator);
+			timed("miningMenu", this::miningMenu);
 			timed("recipeMenu", this::recipeMenu);
 			timed("extraPages", this::extraPages);
 			timed("petPages", this::petPages);
@@ -114,6 +126,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			shot("playing");
 			timed("overlays", this::overlays);
 			timed("openings", this::openings);
+			timed("animations", this::animations);
 		}
 	}
 
@@ -197,6 +210,9 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		for (int i = 0; i < 20 && context.computeOnClient(client -> Election.state() == null); i++) context.waitTicks(10);
 		settle();
 		shot("overview");
+		for (String mayor : List.of("Aatrox", "Barry", "Cole", "Dante", "Derpy", "Diana", "Diaz", "Finnegan", "Foxy", "Jerry", "Marina", "Paul", "Scorpius", "Seraphine")) {
+			check(ExtraPage.headIcon(PlannerClient.library(), mayor) >= 0, mayor + " has no head");
+		}
 		context.runOnClient(client -> screen().extraPage.saved().tasks.clear());
 		clickPlanner("nav:calendar");
 		check(context.computeOnClient(client -> screen().page() == PlannerScreen.Page.TRAIL && "calendar".equals(screen().trail())), "The calendar did not open");
@@ -258,6 +274,8 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> screen().controlNames().contains("~untrack:MITHRIL_ORE")), "The tracker does not show Mithril");
 		// Prices come from Hypixel, if it can be reached from here. The test does not need them.
 		for (int i = 0; i < 30 && !context.computeOnClient(client -> screen().app.values().bazaarLoaded()); i++) context.waitTicks(20);
+		// The alert's button moves up when the auctions are there, so they have to be done before it is clicked.
+		for (int i = 0; i < 90 && !context.computeOnClient(client -> screen().app.values().auctionsLoaded() || screen().app.values().failed("auctions")); i++) context.waitTicks(20);
 		settle();
 		shot("values");
 		clickPlanner("text:alert:MITHRIL_ORE");
@@ -370,6 +388,19 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> screen().calculation()) == null, "An empty search still calculates");
 	}
 
+	/** One click on Mining shows its pages, another one hides them. */
+	private void miningMenu() {
+		if (context.computeOnClient(client -> screen().miningOpen())) clickPlanner("nav:mining");
+		settle();
+		check(!screen().controlNames().contains("nav:hotm"), "The closed Mining group still shows its pages");
+		shot("menu-mining-closed");
+		clickPlanner("nav:mining");
+		shot("menu-mining-opening");
+		settle();
+		shot("menu-mining-open");
+		check(screen().controlNames().containsAll(List.of("nav:hotm", "nav:nucleus", "nav:recipes", "nav:trail:speed")), "The Mining group did not open: " + screen().controlNames());
+	}
+
 	private void recipeMenu() {
 		clickPlanner("nav:recipes");
 		clickPlanner("nav:recipes:Mining Pets");
@@ -395,7 +426,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		List<String> menu = context.computeOnClient(client -> screen().trailPage.menu());
 		check(menu.size() == 15, "There are " + menu.size() + " trail pages");
 		for (String key : menu) {
-			clickPlanner("nav:trail:" + key);
+			clickPlanner(key.equals("calendar") ? "nav:calendar" : "nav:trail:" + key);
 			check(screen().page() == PlannerScreen.Page.TRAIL && key.equals(context.computeOnClient(client -> screen().trail())), key + " did not open");
 		}
 
@@ -454,7 +485,7 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		clickPlanner("nav:trail:hunting");
 		settle();
 		shot("trail-hunting");
-		clickPlanner("nav:trail:calendar");
+		clickPlanner("nav:calendar");
 		settle();
 		shot("trail-calendar");
 
@@ -855,7 +886,15 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			clickPlanner("pet:0");
 			check(screen().page() == PlannerScreen.Page.DETAIL, "The pet did not open its page: " + screen().page());
 			clickPlanner("nav:player");
+			// The Forge is on the first tab: two Golden Plates, and the empty slots.
 			clickPlanner("tab:stats");
+			reveal("~forge:2");
+			settle();
+			shot("player-forge");
+			check(screen().controlNames().containsAll(List.of("~forge:1", "~forge:2")), "The forge is not shown: " + screen().controlNames());
+			clickPlanner("forge:2");
+			check(screen().page() == PlannerScreen.Page.ITEM, "The forged item did not open: " + screen().page());
+			clickPlanner("nav:player");
 			reveal("~player-mark");
 			clickPlanner("player-mark");
 			String marks = context.computeOnClient(client -> new Gson().toJson(app().settings().get("players", Object.class)));
@@ -1320,6 +1359,109 @@ public final class PlannerGameTest implements FabricClientGameTest {
 		bind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RSHIFT));
 	}
 
+	/** The planner opens, moves and closes, and can be used all the while. */
+	private void animations() {
+		context.runOnClient(client -> app().animations(true));
+		context.runOnClient(client -> client.gui.setScreen(null));
+		context.waitTicks(2);
+		check(opensWithRightShift(), "The planner does not open");
+		waitFor("the planner to open", 10, client -> opened() == 1);
+		clickPlanner("nav:library");
+		settle();
+		FrameTimes.Cost still = FrameTimes.measure(context, 5, 5, graphics -> screen().extractRenderState(graphics, 0, 0, 0));
+		check(still.elements() < 250, "The library has too many shapes: " + still);
+
+		// A click counts at once, also while the page before it still moves.
+		clickPlanner("nav:settings");
+		check(screen().page() == PlannerScreen.Page.SETTINGS, "The settings did not open");
+		miningMenu();
+		clickPlanner("nav:hotm");
+		clickPlanner("nav:mining");
+		settle();
+		shot("animations-mining-closed");
+		check(!screen().controlNames().contains("nav:hotm"), "The Mining group did not close");
+		clickPlanner("nav:settings");
+		clickPlanner("nav:pinned");
+		clickPlanner("back");
+		check(screen().page() == PlannerScreen.Page.SETTINGS, "Back did not go back");
+		settle();
+		settle();
+		shot("animations-settings");
+
+		// The page follows the mouse wheel and arrives.
+		clickPlanner("nav:library");
+		settle();
+		settle();
+		shot("animations-library");
+		int[] at = middleOf("nav:library");
+		context.getInput().setCursorPos(at[0] + 600, at[1] + 300);
+		context.getInput().scroll(-4);
+		waitFor("the page to scroll", 10, client -> screen().scrolled() > 0 && screen().shownScroll() == screen().scrolled());
+
+		// The pop-up comes, and leaves after a click.
+		context.runOnClient(client -> {
+			app().notes().clear();
+			app().note("Dark Auction", "Starts in 5 minutes");
+		});
+		settle();
+		shot("animations-note");
+		Rectangle note = context.computeOnClient(client -> app().place(Ui.measuring(), Overlays.Kind.NOTES));
+		context.getInput().setCursorPos(note.getCenterX(), note.getCenterY());
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		waitFor("the pop-up to leave", 3, client -> app().notes().isEmpty());
+
+		// Closing gives the game back at once. What is left of the planner fades away over it.
+		context.runOnClient(client -> {
+			client.gui.screen().onClose();
+			check(client.gui.screen() == null, "The planner keeps the game waiting while it closes");
+			check(app().leaving() != null, "The planner does not fade away");
+		});
+		waitFor("the planner to fade away", 10, client -> app().leaving() == null);
+		heldEscape();
+		check(opensWithRightShift(), "The planner does not open again");
+		clickPlanner("nav:settings");
+		reveal("~animations");
+		clickPlanner("animations");
+		check(!io.github.verplent.skyblockplanner.Motion.on(), "The animations were not turned off");
+		close();
+		check(app().leaving() == null, "The planner fades away without animations");
+	}
+
+	/** Escape that is held a bit longer closes the planner, and does not open the pause menu right after. */
+	private void heldEscape() {
+		context.runOnClient(client -> client.gui.setScreen(new PlannerScreen(app())));
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			key(client, InputConstants.PRESS);
+			check(client.gui.screen() == null, "Escape did not close the planner");
+			key(client, InputConstants.REPEAT);
+			key(client, InputConstants.REPEAT);
+			check(client.gui.screen() == null, "Holding Escape opened " + client.gui.screen());
+			key(client, InputConstants.RELEASE);
+			key(client, InputConstants.PRESS);
+			check(client.gui.screen() != null, "Another press of Escape does not open the pause menu");
+			key(client, InputConstants.RELEASE);
+			client.gui.setScreen(null);
+		});
+		context.waitTicks(2);
+	}
+
+	/** What the game does when the system reports Escape. */
+	private static void key(Minecraft client, int action) {
+		try {
+			var press = net.minecraft.client.KeyboardHandler.class.getDeclaredMethod("keyPress", long.class, int.class, net.minecraft.client.input.KeyEvent.class);
+			press.setAccessible(true);
+			press.invoke(client.keyboardHandler, client.getWindow().handle(), action, new net.minecraft.client.input.KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	private static double opened() {
+		return Minecraft.getInstance().gui.screen() instanceof PlannerScreen screen ? screen.opened() : 0;
+	}
+
 	// ---- Helpers ----
 
 	private static PlannerApp app() {
@@ -1392,6 +1534,12 @@ public final class PlannerGameTest implements FabricClientGameTest {
 	/** Scrolls the side menu until its entry can be seen. */
 	private void revealSide(String control) {
 		context.waitTicks(1);
+		// The pages about mining are in a group that starts closed.
+		boolean mining = control.equals("nav:hotm") || control.equals("nav:nucleus") || control.startsWith("nav:trail:") || control.startsWith("nav:recipe");
+		if (mining && !context.computeOnClient(client -> screen().miningOpen())) {
+			clickPlanner("nav:mining");
+			settle();
+		}
 		if (context.computeOnClient(client -> screen().controlNames().contains(control))) return;
 		// Left of the back button is the side menu.
 		int[] back = context.computeOnClient(client -> screen().middle("back"));

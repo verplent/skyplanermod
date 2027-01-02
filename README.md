@@ -19,21 +19,24 @@ The planner is made of the game's own screens, without a browser, so it opens at
 
 - **Right shift**, `/sp` or `/skyplanner` opens the planner. `/sp hyperion` searches for that right away. The key can be changed in the planner's settings, and also removed in the game's controls. If another mod opens its menu with the same key or takes it away, it still opens the planner.
 - **Your pins are the same in the desktop planner**, if that is installed. Changes go both ways while both are open, and nothing is lost if one was closed.
+- **It opens on the Overview**, with your skills, pins, tasks and the mayor.
 - **The item library** has every item of SkyBlock. **Just type** to search, and **Enter** opens the first result.
 - **An item's page** shows its crafting or forge recipe and everything it takes, down to the raw materials, counting what you carry. Click an ingredient to open its page, and **Back** or the back button of the mouse goes back.
 - **Pin** an item to keep its missing materials on the Pinned page and over the game.
-- **The Player inspector** shows any player's skills, Slayers, dungeons, HOTM, collections and more, their networth by category, every item in their inventory, ender chest, backpacks, wardrobe and bags with its lore and value, and their pets. It uses the same player service as the Stray mod, so it needs no API key. The networth counts like the desktop planner's, with [skyhelper-networth](https://github.com/Altpapier/SkyHelper-Networth) ported to Java and SkyHelper's prices. Mark players to keep them in the list under the search.
+- **The Player inspector** shows any player's skills, Slayers, dungeons, HOTM, collections and more, their networth by category, every item in their inventory, ender chest, backpacks, wardrobe and bags with its lore and value, and their pets. What is in their Forge, with the time left, is on the first tab. It uses the same player service as the Stray mod, so it needs no API key. The networth counts like the desktop planner's, with [skyhelper-networth](https://github.com/Altpapier/SkyHelper-Networth) ported to Java and SkyHelper's prices. Mark players to keep them in the list under the search.
 - **The HOTM Calculator** is the desktop planner's: click a perk to unlock the way to it, set its level, and see the powder it takes. It has five loadouts and the recommended builds. **Load … into HOTM Calculator** in the Player inspector puts a player's tree into it.
 - **The pages of every skill, the Slayers, the Catacombs and the Rift** are the desktop planner's: a level planner that counts the XP and actions left, the field guide with the wiki's tables, the collections, the floors and classes of the Catacombs, the Rift checklist and the attribute shards. **Data & credits** has every table. What you fill in is kept.
 - **The Mining trails** are the desktop planner's: for Mining Speed, Mining Fortune, Pristine, Spread, Wisdom and the other stats, every source as a checklist for the armor and tool you pick, with the share you have; the Essence Shops; Mining Accessories with your Magical Power; Mining Hunting with the shards each attribute needs and its fusions; the Event Calendar with the current mayor's events; and Mining Entities, every mob with its drops.
 - **The Nucleus Calculator, Kat pet care and the Museum** are the desktop planner's: the runs a Crystal Nucleus item takes and their chances; what Kat needs to upgrade every pet, with each rarity's stats and effects, which the page of every pet shows too; and every museum donation with its SkyBlock XP, milestones and rewards, ticked off as you donate.
 - **The Overview and the Item value tracker** are the desktop planner's: your skills, pinned recipes, a to-do list and the mayor, minister and election; and live Bazaar and Auction House prices of the items you track, with price alerts that pop up in the game.
-- **The Recipes menu** in the side menu is the desktop planner's: drill parts, gear, tools, every mining pet with what Kat takes for each rarity, and the full projects, sorted by their HOTM tier.
+- **Mining** in the side menu opens and closes: a click shows the calculators, the recipes and the trails.
+- **The Recipes menu**, under Mining, is the desktop planner's: drill parts, gear, tools, every mining pet with what Kat takes for each rarity, and the full projects, sorted by their HOTM tier.
 - **The Dye Planner** is the desktop planner's: every armor piece of the game on a player you can turn, in its real colors and textures, with every helmet skin and every dye. Wear and dye whole sets, or pick a slot to mix pieces and dye them one by one.
 - **The search calculates** like the desktop planner's: type `64 * 1.5k` or `2m / 3`, and **Enter** copies the result.
 - **Your player** in the settings is the desktop planner's profile sync: the planner loads your SkyBlock profile every 5 minutes, through the same player service, and then also counts what is in your ender chest, backpacks, vault and sacks, your essence and your pets. Your Forge shows on the Overview. Each sync also fills in your skill, Slayer and dungeon levels, collections, attribute shards and cleared floors on the skill pages, ticks the trails for what you own (gear, accessories, pets at level 100, HOTM perks, collection tiers), and ticks museum donations that the items themselves still mark. Without a saved player it uses the name you play with. **Remove player** turns it off.
 - **Notifications** are the desktop planner's: a pop-up before an event of the calendar starts, 0 to 60 minutes ahead, and when an item in your Forge is done. Turn each event on or off, and the sound. Price alerts follow the same switch. Open them from the settings or the Event calendar.
 - **The themes** of the desktop planner are in the settings: Ember, Burgundy and Glass. Glass makes the planner see-through, so the game shows behind it, with its opacity and color.
+- **Animations**: the planner opens, closes and moves smoothly, and so do the pop-ups, the timer and the pinned items. An item that you collect lights up in the pins. **Animations** in the settings turns all of it off.
 - **Escape** closes the planner.
 - **Ctrl and +, − or Ctrl and the mouse wheel** change the size, and **Ctrl and 0** goes back to the normal one.
 - **Pinned recipes** are also shown at the top left while you play, with the raw materials that are still missing. Only the items in your inventory count there.
@@ -65,6 +68,8 @@ You need Java 25. On Windows, write `gradlew` instead of `./gradlew`. `build` ma
 ./gradlew :26.3:runClientGameTest
 ./gradlew :26.3:runLoaderGameTest
 ```
+
+`/sp debug` shows the version, what the mod costs per frame and how far its animations are. `./gradlew -Pdebug build` makes jars that show it from the start. `SKYBLOCK_PLANNER_ANIMATIONS=1 ./gradlew :26.3:runClientGameTest` only tests the animations.
 
 `SKYBLOCK_PLANNER_FRAMES=1 ./gradlew :26.3:runClientGameTest` measures instead what the overlays and each page of the planner add to a frame (`FrameTimes`). Draw several rectangles or corners as one with `Shapes`, because the game compares every single thing on the screen with all others.
 

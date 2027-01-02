@@ -24,6 +24,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 
 public final class PlannerClient implements ClientModInitializer {
@@ -77,6 +78,10 @@ public final class PlannerClient implements ClientModInitializer {
 							openOverlays = true;
 							return 1;
 						}))
+						.then(LiteralArgumentBuilder.<FabricClientCommandSource>literal("debug").executes(context -> {
+							Debug.toggle();
+							return 1;
+						}))
 						.then(RequiredArgumentBuilder.<FabricClientCommandSource, String>argument("item", StringArgumentType.greedyString())
 								.executes(context -> openNextTick(StringArgumentType.getString(context, "item")))));
 			}
@@ -101,8 +106,21 @@ public final class PlannerClient implements ClientModInitializer {
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "pins"), hud::draw);
 	}
 
+	private static boolean closedWithEscape;
+
+	/** One of the mod's screens closes while Escape is down. */
+	static void closedWithEscape() {
+		closedWithEscape = true;
+	}
+
+	/** Whether Escape is still held from closing one of the mod's screens. The game would open its pause menu for that. */
+	public static boolean holdsEscape() {
+		return closedWithEscape && Minecraft.getInstance().gui.screen() == null;
+	}
+
 	/** Called for every key that goes down. */
 	public static void keyDown(int code) {
+		closedWithEscape = false;
 		OpenKey.keyDown(code);
 	}
 

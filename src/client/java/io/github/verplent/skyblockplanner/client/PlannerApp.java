@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.Motion;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -38,8 +39,46 @@ public final class PlannerApp {
 	private static final int MAX_NOTES = 5;
 	private static final long NOTE_MILLIS = 5000;
 
-	record Note(String title, String text, long until) {
+	private static final double NOTE_IN = 320;
+	private static final double NOTE_OUT = 220;
+	private static final double TIMER_TIME = 200;
+	/** A screen that was closed longer ago is not drawn any more, whatever happened to its animation. In milliseconds. */
+	private static final long LONGEST_LEAVING = 1000;
+
+	static final class Note {
+		private final String title;
+		private final String text;
+		private long until;
+		private boolean dismissed;
+
+		private Note(String title, String text, long until) {
+			this.title = title;
+			this.text = text;
+			this.until = until;
+		}
+
+		String title() {
+			return title;
+		}
+
+		String text() {
+			return text;
+		}
 	}
+
+	/** A screen of the planner that was closed and still fades away over the game. */
+	interface Leaving {
+		/** Returns whether there is still something of it to see. */
+		boolean drawLeaving(Ui ui);
+
+		/** How much of it is still there, from 0 to 1. */
+		double opened();
+	}
+
+	/** Moves the overlays. */
+	final Motion motion = new Motion();
+	private Leaving leaving;
+	private long leftAt;
 
 	private final Path folder;
 	private final Settings settings;
@@ -59,6 +98,36 @@ public final class PlannerApp {
 		overlays = new Overlays(settings);
 		timer = new Timer(this);
 		Theme.load(this);
+		Motion.on(!Boolean.FALSE.equals(settings.get("animations", Boolean.class)));
+	}
+
+	void animations(boolean on) {
+		Motion.on(on);
+		save("animations", on);
+	}
+
+	// ---- The screen that closes ----
+
+	void leave(Leaving screen) {
+		if (!Motion.on()) return;
+		leaving = screen;
+		leftAt = System.currentTimeMillis();
+	}
+
+	/** The planner is opened again. Returns how much of the one that was closing is still there, to go on from. */
+	double stay() {
+		if (!(leaving instanceof PlannerScreen screen)) return 0;
+		leaving = null;
+		return screen.opened();
+	}
+
+	void drawLeaving(Ui ui) {
+		if (leaving != null && !leaving.drawLeaving(ui)) leaving = null;
+	}
+
+	/** For the test. */
+	Leaving leaving() {
+		return leaving;
 	}
 
 	void start() {
@@ -87,6 +156,8 @@ public final class PlannerApp {
 		notifications().tick();
 		long now = System.currentTimeMillis();
 		notes.removeIf(note -> note.until <= now);
+		// Over the game's menus there is nothing that draws it.
+		if (now > leftAt + LONGEST_LEAVING) leaving = null;
 	}
 
 	// ---- Settings ----
@@ -281,7 +352,13 @@ public final class PlannerApp {
 	}
 
 	void dismiss(Note note) {
-		notes.remove(note);
+		if (!Motion.on()) {
+			notes.remove(note);
+			return;
+		}
+		// It is gone once it has left the screen.
+		note.dismissed = true;
+		note.until = Math.min(note.until, System.currentTimeMillis() + (long) NOTE_OUT);
 	}
 
 	// ---- The timer and the pop-ups over the game, in pixels of the window ----
@@ -307,8 +384,13 @@ public final class PlannerApp {
 	/** @param example whether to show an example while the timer is closed */
 	Rectangle drawTimer(Ui ui, boolean example, double mouseX, double mouseY) {
 		Rectangle place = place(ui, Overlays.Kind.TIMER);
-		if (timer.open()) timer.draw(ui, place, background(Overlays.Kind.TIMER), shadow(Overlays.Kind.TIMER), mouseX, mouseY);
-		else if (example) drawExample(ui, Overlays.Kind.TIMER, place, "0:05:00", "The timer shows up here");
+		double part = motion.toward("timer", timer.open() ? 1 : 0, TIMER_TIME, 0);
+		if (part > 0) {
+			if (part < 1) ui.layer(Motion.out(part), 0, 0, 0.8 + 0.2 * Motion.back(part), place.getCenterX(), place.getCenterY());
+			timer.draw(ui, place, background(Overlays.Kind.TIMER), shadow(Overlays.Kind.TIMER), mouseX, mouseY);
+			if (part < 1) ui.endLayer();
+		}
+		if (!timer.open() && example) drawExample(ui, Overlays.Kind.TIMER, place, "0:05:00", "The timer shows up here");
 		return place;
 	}
 
@@ -321,9 +403,22 @@ public final class PlannerApp {
 		}
 		int h = ui.px(NOTE_HEIGHT);
 		int y = place.y;
+		long now = System.currentTimeMillis();
+		// They come from the side of the window that is closer.
+		int away = place.getCenterX() * 2 >= ui.width ? ui.width - place.x : -place.x - place.width;
 		for (Note note : notes) {
-			Rectangle box = new Rectangle(place.x, y, place.width, h - ui.px(6));
-			drawNote(ui, box, note.title, note.text, box.contains(mouseX, mouseY));
+			boolean leaves = note.until - now < NOTE_OUT;
+			double part = motion.toward(note, leaves ? 0 : 1, leaves ? NOTE_OUT : NOTE_IN, 0);
+			// When one is gone or a new one comes, the others move up or down.
+			int at = (int) Math.round(motion.follow(List.of(note, "y"), y, 60));
+			Rectangle box = new Rectangle(place.x, at, place.width, h - ui.px(6));
+			if (part < 1) ui.layer(Math.min(1, 2 * part), away * (1 - (leaves ? Motion.both(part) : Motion.back(part))), 0);
+			drawNote(ui, box, note.title, note.text, !note.dismissed && box.contains(mouseX, mouseY));
+			// The time it has left.
+			int line = Math.max(1, ui.px(2));
+			double share = Math.clamp((note.until - now - NOTE_OUT) / (NOTE_MILLIS - NOTE_OUT), 0, 1);
+			if (Motion.on()) ui.fill(box.x + ui.px(12), box.y + box.height - line, (int) ((box.width - ui.px(24)) * share), line, 0xB0FF8B38);
+			if (part < 1) ui.endLayer();
 			y += h;
 		}
 		return place;
@@ -334,7 +429,7 @@ public final class PlannerApp {
 		Rectangle place = place(ui, Overlays.Kind.NOTES);
 		if (notes.isEmpty() || !place.contains(mouseX, mouseY)) return null;
 		int index = (int) ((mouseY - place.y) / ui.px(NOTE_HEIGHT));
-		return index >= 0 && index < notes.size() ? notes.get(index) : null;
+		return index >= 0 && index < notes.size() && !notes.get(index).dismissed ? notes.get(index) : null;
 	}
 
 	private int background(Overlays.Kind kind) {

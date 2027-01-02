@@ -12,8 +12,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** A key without a key mapping is not reported by the game, and a short tap can be over before the next tick. */
 @Mixin(KeyboardHandler.class)
 abstract class KeyPressMixin {
-	@Inject(method = "keyPress", at = @At("HEAD"))
+	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void tellThePlanner(long window, int action, KeyEvent event, CallbackInfo info) {
 		if (action == InputConstants.PRESS) PlannerClient.keyDown(event.key());
+		else if (action == InputConstants.REPEAT && event.isEscape() && PlannerClient.holdsEscape()) info.cancel();
 	}
 }

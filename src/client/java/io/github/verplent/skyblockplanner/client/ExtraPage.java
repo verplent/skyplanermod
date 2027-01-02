@@ -690,7 +690,7 @@ final class ExtraPage {
 
 	private void bar(int x, int y, int w, double share) {
 		s.ui.round(x, y, w, px(8), px(4), 0xFF2A2A2E);
-		int fill = (int) Math.round(w * Math.clamp(share, 0, 1));
+		int fill = (int) Math.round(w * Math.clamp(share, 0, 1) * s.ui.filled);
 		if (fill > 0) s.ui.round(x, y, Math.max(px(8), fill), px(8), px(4), ACCENT);
 	}
 
@@ -701,7 +701,7 @@ final class ExtraPage {
 		int h = px(66);
 		Rectangle place = new Rectangle(x, y, w, h);
 		boolean on = saved.museumCategory.equals(id);
-		ui.box(x, y, w, h, px(10), s.overContent(place) ? HOVER : CARD, on ? ACCENT : EDGE);
+		ui.box(x, y, w, h, px(10), s.glow(place, CARD, HOVER), on ? ACCENT : EDGE);
 		int textX = x + px(12);
 		for (String icon : CATEGORY_ICONS.getOrDefault(id, List.of())) {
 			int index = entryIcon(icon);
@@ -1002,25 +1002,7 @@ final class ExtraPage {
 		String count = slots.size() + " / " + me.forgeSlotCount() + " slots in use";
 		ui.text(count, x + w - ui.textWidth(count, 12, Weight.REGULAR), y + px(10), 12, Weight.REGULAR, MUTED);
 		y += px(30);
-		long now = System.currentTimeMillis();
-		for (MyPlayer.Slot slot : slots) {
-			int h = px(58);
-			Rectangle place = new Rectangle(x, y, w, h);
-			boolean ready = slot.end() > 0 && slot.end() <= now;
-			ui.box(x, y, w, h, px(9), s.overContent(place) ? HOVER : SURFACE, ready ? 0xFF4FBF6A : EDGE);
-			io.github.verplent.skyblockplanner.PlannerData.Item item = PlannerClient.data().items().get(slot.name());
-			if (item != null && item.icon() >= 0) ui.icon(item.icon(), x + px(10), y + (h - px(28)) / 2, px(28));
-			int tx = x + px(48);
-			ui.text(ui.cut(slot.name(), w - px(58), 14, Weight.BOLD), tx, y + px(16), 14, Weight.BOLD, TEXT);
-			String when = slot.end() == 0 ? "Forge time unknown" : ready ? "Ready to collect" : Notifications.until(slot.end() - now).substring(3) + " left · " + TrailPage.date(slot.end());
-			ui.text(ui.cut(when, w - px(58), 12, Weight.REGULAR), tx, y + px(34), 12, Weight.REGULAR, ready ? 0xFF79EB95 : MUTED);
-			if (!ready && slot.end() > 0) {
-				double part = Math.clamp((now - slot.start()) / (double) (slot.end() - slot.start()), 0, 1);
-				kit.bar(tx, y + px(46), w - px(58), px(4), part);
-			}
-			if (item != null) s.next.add(new Control("~forge:" + slot.slot(), place, () -> s.openItem(slot.name())));
-			y += h + px(6);
-		}
+		for (MyPlayer.Slot slot : slots) y = kit.forged(slot, x, y, w) + px(6);
 		MyPlayer.Synced synced = me.current();
 		String note = slots.isEmpty() ? "Nothing is in the forge." : synced == null ? "" : "From your profile at " + Notifications.clock(synced.at) + ". Changes in the game show up after the next sync.";
 		return note.isEmpty() ? y : kit.small(note, x, y + px(4), w);
@@ -1087,7 +1069,7 @@ final class ExtraPage {
 		};
 		kit.textBox("task", "Add a task…", newTask, x, y, w - plusW - px(8), value -> newTask = value, add, 280);
 		Rectangle plus = new Rectangle(x + w - plusW, y, plusW, px(41));
-		ui.round(plus.x, plus.y, plus.width, plus.height, px(9), s.overContent(plus) ? 0xFFFFA05C : ACCENT);
+		ui.round(plus.x, plus.y, plus.width, plus.height, px(9), s.glow(plus, ACCENT, 0xFFFFA05C));
 		ui.text("+", plus.x + (plusW - ui.textWidth("+", 18, Weight.BOLD)) / 2, (int) plus.getCenterY(), 18, Weight.BOLD, 0xFF1B1209);
 		s.next.add(new Control("~task:add", plus, add));
 		y += px(41) + px(10);
@@ -1181,11 +1163,44 @@ final class ExtraPage {
 		return kit.small("Vote leaders are projections, not confirmed winners. Updates every 5 minutes while this page is open.", x, y + px(6), w);
 	}
 
+	/** The heads that the item library does not have, in the order of textures/heads.png. */
+	private static final List<String> HEADS = List.of("AURA", "NANCY", "TECHNOBLADE");
+	private static final net.minecraft.resources.Identifier HEADS_PICTURE =
+			net.minecraft.resources.Identifier.fromNamespaceAndPath("skyblock-planner", "textures/heads.png");
+
+	/** The library's icon of a mayor, which is their head, or -1. */
+	static int headIcon(Library library, String name) {
+		String id = name.strip().toUpperCase(Locale.ROOT).replace(' ', '_');
+		for (String key : new String[] {id + "_MAYOR_MONSTER", id + "_SPECIAL_MAYOR_MONSTER", "CLERK_" + id + "_NPC", id + "_NPC"}) {
+			Library.Entry found = library.get(key);
+			if (found != null && found.icon() >= 0) return found.icon();
+		}
+		return -1;
+	}
+
+	/** The head of a mayor, or the first letter of someone new. */
+	private void head(String name, int x, int y, int size) {
+		int own = HEADS.indexOf(name.strip().toUpperCase(Locale.ROOT));
+		int icon = headIcon(s.library, name);
+		if (own >= 0) {
+			s.ui.part(HEADS_PICTURE, own, HEADS.size(), 64, x, y, size);
+		} else if (icon >= 0) {
+			s.ui.icon(icon, x, y, size);
+		} else if (!name.isBlank()) {
+			String letter = name.strip().substring(0, 1).toUpperCase(Locale.ROOT);
+			s.ui.text(letter, x + (size - s.ui.textWidth(letter, 20, Weight.BOLD)) / 2, y + size / 2, 20, Weight.BOLD, MUTED);
+		}
+	}
+
 	private int person(String title, Election.Person person, double share, int x, int y, int w) {
 		Ui ui = s.ui;
-		ui.text(title, x, y + px(8), 11, Weight.MEDIUM, MUTED);
-		ui.text(ui.cut(person.name(), w, 16, Weight.BOLD), x, y + px(28), 16, Weight.BOLD, TITLE);
-		y += px(42);
+		int box = px(46);
+		ui.box(x, y, box, box, px(9), SURFACE, EDGE);
+		head(person.name(), x + px(5), y + px(5), box - px(10));
+		int textX = x + box + px(12);
+		ui.text(title, textX, y + px(12), 11, Weight.MEDIUM, MUTED);
+		ui.text(ui.cut(person.name(), w - box - px(12), 16, Weight.BOLD), textX, y + px(32), 16, Weight.BOLD, TITLE);
+		y += box + px(8);
 		if (share >= 0) {
 			y = kit.small(String.format(Locale.ROOT, "%.1f%% of reported votes", share), x, y, w) + px(4);
 			bar(x, y, w, share / 100);

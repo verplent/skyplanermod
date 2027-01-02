@@ -224,7 +224,7 @@ final class TrailPage {
 		ui.text(ui.cut(big, w - px(40), 16, Weight.BOLD), x + px(20), y + px(16) + px(12), 16, Weight.BOLD, TEXT);
 		int barY = y + px(16) + px(24) + px(8) + px(4);
 		ui.round(x + px(20), barY, w - px(40), px(8), px(4), 0xFF2A2A2E);
-		int fill = (int) Math.round((w - px(40)) * Math.clamp(share, 0, 1));
+		int fill = (int) Math.round((w - px(40)) * Math.clamp(share, 0, 1) * ui.filled);
 		if (fill > 0) ui.round(x + px(20), barY, Math.max(px(8), fill), px(8), px(4), ACCENT);
 		ui.text(ui.cut(small, w - px(40), 13, Weight.REGULAR), x + px(20), barY + px(8) + px(13) + px(10), 13, Weight.REGULAR, MUTED);
 		return y + h;
@@ -341,7 +341,7 @@ final class TrailPage {
 			return at;
 		};
 		if (!on) {
-			ui.box(x, y, w, h, px(12), s.overContent(head) ? 0xFF1E1E21 : CARD, EDGE);
+			ui.box(x, y, w, h, px(12), s.glow(head, CARD, 0xFF1E1E21), EDGE);
 		} else if (!ui.dry) {
 			int bottom = measure(body, y + h);
 			ui.box(x, y, w, bottom - y + px(14), px(12), CARD, EDGE);
