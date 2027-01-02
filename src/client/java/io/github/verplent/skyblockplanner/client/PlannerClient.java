@@ -7,6 +7,7 @@ import io.github.verplent.skyblockplanner.CaseLoot;
 import io.github.verplent.skyblockplanner.Guides;
 import io.github.verplent.skyblockplanner.Hotm;
 import io.github.verplent.skyblockplanner.Library;
+import io.github.verplent.skyblockplanner.Market;
 import io.github.verplent.skyblockplanner.LoaderSwap;
 import io.github.verplent.skyblockplanner.PlannerData;
 import io.github.verplent.skyblockplanner.PlayerData;
@@ -36,6 +37,7 @@ public final class PlannerClient implements ClientModInitializer {
 	private static final String LOADER_RELEASE = System.getProperty("skyblock-planner.loader-release");
 	private static PlannerData data;
 	private static Library library;
+	private static Market market;
 	private static Hotm hotm;
 	private static PlayerData playerData;
 	private static Guides guides;
@@ -54,6 +56,7 @@ public final class PlannerClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		data = PlannerData.load();
 		library = Library.load();
+		market = Market.load(library);
 		hotm = Hotm.load();
 		playerData = PlayerData.load();
 		guides = Guides.load();
@@ -167,6 +170,10 @@ public final class PlannerClient implements ClientModInitializer {
 
 	public static PlannerData data() {
 		return data;
+	}
+
+	public static Market market() {
+		return market;
 	}
 
 	public static Library library() {

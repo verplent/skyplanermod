@@ -22,6 +22,7 @@ The planner is made of the game's own screens, without a browser, so it opens at
 - **It opens on the Overview**, with your skills, pins, tasks and the mayor.
 - **The item library** has every item of SkyBlock. **Just type** to search, and **Enter** opens the first result.
 - **An item's page** shows its crafting or forge recipe and everything it takes, down to the raw materials, counting what you carry. Click an ingredient to open its page, and **Back** or the back button of the mouse goes back.
+- **Open in Bazaar** or **Open in Auction House** on an item's page closes the planner and searches for the item there. Hypixel only allows that with an active Booster Cookie. What players can't sell has no such button.
 - **Pin** an item to keep its missing materials on the Pinned page and over the game.
 - **The Player inspector** shows any player's skills, Slayers, dungeons, HOTM, collections and more, their networth by category, every item in their inventory, ender chest, backpacks, wardrobe and bags with its lore and value, and their pets. What is in their Forge, with the time left, is on the first tab. It uses the same player service as the Stray mod, so it needs no API key. The networth counts like the desktop planner's, with [skyhelper-networth](https://github.com/Altpapier/SkyHelper-Networth) ported to Java and SkyHelper's prices. Mark players to keep them in the list under the search.
 - **The HOTM Calculator** is the desktop planner's: click a perk to unlock the way to it, set its level, and see the powder it takes. It has five loadouts and the recommended builds. **Load … into HOTM Calculator** in the Player inspector puts a player's tree into it.
@@ -91,6 +92,8 @@ node scripts/read-library.js ../skyblock-planner build
 python scripts/make-library.py ../skyblock-planner build
 python scripts/make-fonts.py /usr/share/fonts/noto
 ```
+
+What the Bazaar sells and what nobody can auction comes from Hypixel: `node scripts/make-market.js`.
 
 `runLoaderGameTest` runs the same test with the finished jars: the loader is in the `mods` folder and downloads a newer build from a local release. GitHub uses this one.
 
