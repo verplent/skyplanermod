@@ -290,7 +290,6 @@ final class PlayerPage {
 		y = switch (tab) {
 			case "items" -> itemsTab(x, y, w);
 			case "pets" -> petsTab(x, y, w);
-			case "forge" -> forgeTab(x, y, w);
 			default -> statsTab(x, y, w);
 		};
 		if (!s.ui.dry && tip != null && !choicesOpen) {
@@ -301,7 +300,7 @@ final class PlayerPage {
 		return y;
 	}
 
-	private static final String[][] TABS = {{"stats", "Stats"}, {"items", "Items"}, {"pets", "Pets"}, {"forge", "Forge"}};
+	private static final String[][] TABS = {{"stats", "Stats"}, {"items", "Items"}, {"pets", "Pets"}};
 
 	private int tabs(int x, int y) {
 		return chips(TABS, tab, "~tab:", id -> tab = id, x, y);
@@ -328,6 +327,7 @@ final class PlayerPage {
 
 	private int statsTab(int x, int y, int w) {
 		y = tiles(x, y, w) + px(16);
+		y = forge(x, y, w) + px(16);
 		List<Panel> left = List.of(this::skills, this::dungeons, this::collections);
 		List<Panel> right = List.of(this::networth, this::slayers, this::mining, this::more);
 		if (w < px(760)) {
@@ -652,10 +652,8 @@ final class PlayerPage {
 		return y + h;
 	}
 
-	// ---- Forge tab ----
-
 	/** What the player has in their Forge, slot by slot, and when it is done. */
-	private int forgeTab(int x, int y, int w) {
+	private int forge(int x, int y, int w) {
 		MyPlayer.Forge forge = MyPlayer.forge(member(), shown.trees(), data);
 		List<MyPlayer.Slot> used = MyPlayer.slots(forge, PlannerClient.data(), Election.perks(), MyPlayer.termStart(System.currentTimeMillis()));
 		int count = Math.max(MyPlayer.slotCount(forge), used.size());

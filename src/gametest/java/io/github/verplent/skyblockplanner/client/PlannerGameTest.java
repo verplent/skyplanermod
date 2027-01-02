@@ -886,15 +886,15 @@ public final class PlannerGameTest implements FabricClientGameTest {
 			clickPlanner("pet:0");
 			check(screen().page() == PlannerScreen.Page.DETAIL, "The pet did not open its page: " + screen().page());
 			clickPlanner("nav:player");
-			// The Forge: two Golden Plates, and the empty slots.
-			clickPlanner("tab:forge");
+			// The Forge is on the first tab: two Golden Plates, and the empty slots.
+			clickPlanner("tab:stats");
+			reveal("~forge:2");
 			settle();
 			shot("player-forge");
 			check(screen().controlNames().containsAll(List.of("~forge:1", "~forge:2")), "The forge is not shown: " + screen().controlNames());
 			clickPlanner("forge:2");
 			check(screen().page() == PlannerScreen.Page.ITEM, "The forged item did not open: " + screen().page());
 			clickPlanner("nav:player");
-			clickPlanner("tab:stats");
 			reveal("~player-mark");
 			clickPlanner("player-mark");
 			String marks = context.computeOnClient(client -> new Gson().toJson(app().settings().get("players", Object.class)));
