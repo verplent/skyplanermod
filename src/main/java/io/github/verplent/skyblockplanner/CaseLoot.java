@@ -106,6 +106,23 @@ public final class CaseLoot {
 		}
 	}
 
+	// ---- Large pictures ----
+
+	/** Where the icons of the library are in case-icons.png, which scripts/make-case-icons.py makes. */
+	private static final Map<Integer, Integer> SHARP = new LinkedHashMap<>();
+	static {
+		for (int icon : read("case-icons", int[].class)) SHARP.put(icon, SHARP.size());
+	}
+
+	/** The place of an icon among the large ones, or -1. */
+	public static int sharpIcon(int icon) {
+		return SHARP.getOrDefault(icon, -1);
+	}
+
+	public static int sharpIcons() {
+		return SHARP.size();
+	}
+
 	// ---- What the chat says ----
 
 	/** Without colors, Hypixel's signs, and the (2) that some mods put behind a line that came twice. */

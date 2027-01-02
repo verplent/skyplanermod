@@ -1,5 +1,6 @@
 package io.github.verplent.skyblockplanner.client;
 
+import io.github.verplent.skyblockplanner.CaseLoot;
 import io.github.verplent.skyblockplanner.Motion;
 import io.github.verplent.skyblockplanner.PlannerData;
 import java.awt.Rectangle;
@@ -47,6 +48,10 @@ final class Ui {
 
 	private static final int ICON = 32;
 	private static final int ICON_COLUMNS = 60;
+	/** The items of the case openings, which are shown much larger. */
+	private static final Identifier SHARP_ICONS = Identifier.fromNamespaceAndPath("skyblock-planner", "textures/case-icons.png");
+	private static final int SHARP_ICON = 192;
+	private static final int SHARP_COLUMNS = 14;
 	private static final int ICON_WIDTH = ICON * ICON_COLUMNS;
 	private static final Identifier ICONS = id("textures/icons.png");
 	/** The pixel sizes of the fonts that scripts/make-fonts.py makes. */
@@ -247,17 +252,6 @@ final class Ui {
 		if (!dry && seen > 0 && w > 0 && h > 0) graphics.fillGradient(x, y, x + w, y + h, Motion.fade(top, seen), Motion.fade(bottom, seen));
 	}
 
-	/** What is drawn from now on is in front of everything before it, which is blurred with the game. */
-	void behind(boolean blur) {
-		graphics.nextStratum();
-		if (!blur) return;
-		try {
-			graphics.blurBeforeThisStratum();
-		} catch (IllegalStateException e) {
-			// Something else has already blurred the game in this frame.
-		}
-	}
-
 	/** The game as it is, in a circle. */
 	void lensWorld(double middleX, double middleY, double radius) {
 		TextureSetup world = Lens.world();
@@ -270,16 +264,32 @@ final class Ui {
 		lens(new Lens(Shapes.texture(), graphics.pose(), middleX, middleY, radius).add(x, y, w, h, spot, spot, spot, spot, Motion.fade(top, seen), Motion.fade(bottom, seen)));
 	}
 
+	/** An item of a case. @param radius of the lens, or 0 outside of it */
 	void lensIcon(double middleX, double middleY, double radius, int index, double x, double y, double size, double lit) {
 		if (index < 0) return;
-		var texture = Minecraft.getInstance().getTextureManager().getTexture(ICONS);
-		double left = index % ICON_COLUMNS * ICON / (double) ICON_WIDTH;
-		double top = index / ICON_COLUMNS * ICON / (double) iconHeight();
+		int sharp = CaseLoot.sharpIcon(index);
+		int cell = sharp < 0 ? ICON : SHARP_ICON;
+		int columns = sharp < 0 ? ICON_COLUMNS : SHARP_COLUMNS;
+		int place = sharp < 0 ? index : sharp;
+		double w = cell * columns;
+		double h = sharp < 0 ? iconHeight() : Math.ceilDiv(CaseLoot.sharpIcons(), SHARP_COLUMNS) * SHARP_ICON;
+		double left = place % columns * cell;
+		double top = place / columns * cell;
+		var texture = Minecraft.getInstance().getTextureManager().getTexture(sharp < 0 ? ICONS : SHARP_ICONS);
 		int color = Motion.fade(Motion.mix(0xFF000000, -1, lit), seen);
 		// Drawn this large, the edge would show a bit of the next icon.
 		double edge = 0.5;
 		lens(new Lens(TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler()), graphics.pose(), middleX, middleY, radius)
-				.add(x, y, size, size, left + edge / ICON_WIDTH, top + edge / iconHeight(), left + (ICON - edge) / ICON_WIDTH, top + (ICON - edge) / iconHeight(), color, color));
+				.add(x, y, size, size, (left + edge) / w, (top + edge) / h, (left + cell - edge) / w, (top + cell - edge) / h, color, color));
+	}
+
+	/** They take 26 MB, so they are only there while something rolls. */
+	static void forgetSharpIcons() {
+		Minecraft.getInstance().getTextureManager().release(SHARP_ICONS);
+	}
+
+	void lensEdge(double middleX, double middleY, double radius, int color) {
+		lens(Lens.edge(graphics.pose(), middleX, middleY, radius, Motion.fade(color, seen)));
 	}
 
 	private void lens(Lens lens) {

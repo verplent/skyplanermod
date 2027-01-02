@@ -86,7 +86,7 @@ final class CaseScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {
 		if (view == null) return;
 		Ui ui = new Ui(graphics);
-		view.draw(ui, true);
+		view.draw(ui);
 		ui.end();
 	}
 }
