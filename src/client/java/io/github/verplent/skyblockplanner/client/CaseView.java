@@ -10,8 +10,8 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 
 /**
- * One case opening: a strip of items rolls by and stops at the one that was dropped. The game around it is blurred and
- * dark, and in the middle is a round lens that makes the strip larger.
+ * One case opening: a strip of items rolls by and stops at the one that was dropped. The game around it is dark, and in
+ * the middle is a round lens that makes the strip larger.
  */
 final class CaseView {
 	// In milliseconds.
@@ -96,8 +96,7 @@ final class CaseView {
 
 	// ---- Drawing ----
 
-	/** @param blur whether the game may be blurred: it can only do that once in a frame, and menus do it too */
-	void draw(Ui ui, boolean blur) {
+	void draw(Ui ui) {
 		move();
 		double seen = Math.clamp(Math.min(since / COME, (COME + ROLL + STAY + GO - since) / GO), 0, 1);
 		if (seen <= 0) return;
@@ -106,49 +105,19 @@ final class CaseView {
 		double size = Math.min(ui.height * 0.62, ui.width * 0.5);
 		double at = position();
 
-		// The strip outside of the lens is blurred together with the game.
 		ui.layer(seen, 0, 0);
-		double w = size * 0.32;
-		double h = size * 0.24;
-		double step = size * 0.345;
-		int first = Math.max(0, (int) Math.floor(at - middleX / step) - 1);
-		int past = Math.min(strip.size(), (int) Math.ceil(at + middleX / step) + 1);
-		for (int i = first; i < past; i++) {
-			int x = (int) Math.round(middleX + (i - at) * step);
-			int y = (int) Math.round(middleY - h / 2);
-			int color = color(strip.get(i));
-			int line = Math.max(2, (int) Math.round(size * 0.012));
-			ui.slope(x, y, (int) w, (int) h - line, Motion.fade(color, 0.05), Motion.fade(color, 0.6));
-			ui.fillPlain(x, y + (int) h - line, (int) w, line, color);
-			int icon = (int) Math.round(size * 0.19);
-			ui.icon(strip.get(i).icon(), (int) Math.round(x + (w - icon) / 2), (int) Math.round(y + (h - line - icon) / 2), icon);
-		}
-		ui.behind(blur);
-		ui.fillPlain(0, 0, ui.width, ui.height, 0x73000000);
+		// The game and what is over it step back, and are not blurred.
+		ui.fillPlain(0, 0, ui.width, ui.height, 0xA6000000);
+		double flash = landed ? Motion.both(Math.clamp(1 - (since - COME - ROLL) / 700, 0, 1)) : 0;
+		strip(ui, middleX, middleY, 0, at, size * 0.32, size * 0.24, size * 0.345, size * 0.19, flash);
 
 		// The lens grows when it comes.
 		double radius = size / 2 * (0.85 + 0.15 * Motion.out(since / COME));
 		ui.lensWorld(middleX, middleY, radius);
-		double bigW = w * LARGER;
-		double bigH = h * LARGER * 1.04;
-		double bigStep = step * LARGER;
-		double line = Math.max(3, size * 0.021);
-		int from = Math.max(0, (int) Math.floor(at - radius / bigStep) - 1);
-		int to = Math.min(strip.size(), (int) Math.ceil(at + radius / bigStep) + 1);
-		double flash = landed ? Motion.both(Math.clamp(1 - (since - COME - ROLL) / 700, 0, 1)) : 0;
-		for (int i = from; i < to; i++) {
-			Prize prize = strip.get(i);
-			double x = middleX + (i - at) * bigStep;
-			double y = middleY - bigH / 2;
-			boolean chosen = landed && i == CaseLoot.TARGET;
-			// The others step back when it has stopped.
-			double lit = landed && !chosen ? 0.45 : 1;
-			int color = color(prize);
-			ui.lensSlope(middleX, middleY, radius, x, y, bigW, bigH - line, Motion.fade(color, 0.08 * lit), Motion.fade(color, (chosen ? 0.6 + 0.4 * flash : 0.55) * lit));
-			ui.lensSlope(middleX, middleY, radius, x, y + bigH - line, bigW, line, Motion.fade(color, lit), Motion.fade(color, lit));
-			double icon = size * 0.265 * (chosen ? 1 + 0.16 * Motion.back(Math.clamp((since - COME - ROLL) / 350, 0, 1)) : 1);
-			ui.lensIcon(middleX, middleY, radius, prize.icon(), x + (bigW - icon) / 2, y + (bigH - line - icon) / 2, icon, lit);
-		}
+		double bigH = size * 0.24 * LARGER * 1.04;
+		strip(ui, middleX, middleY, radius, at, size * 0.32 * LARGER, bigH, size * 0.345 * LARGER, size * 0.265, flash);
+		ui.lensEdge(middleX, middleY, radius, landed ? Motion.mix(0xFFFFFFFF, color(won), 0.85) : 0xFFE8E8EC);
+
 		// The marker.
 		int thick = Math.max(2, (int) Math.round(size * 0.0095));
 		ui.fillPlain(middleX - thick / 2, (int) Math.round(middleY + bigH / 2), thick, (int) Math.round(size * 0.09), 0xFFFF4550);
@@ -156,11 +125,37 @@ final class CaseView {
 		Prize now = landed ? won : strip.get(Math.clamp((int) at, 0, strip.size() - 1));
 		String name = landed && won.count() > 1 ? won.name() + " x" + won.count() : now.name();
 		int letters = (int) Math.round(size * 0.067);
-		while (letters > 8 && ui.gameTextWidth(name, letters) > ui.width * 0.9) letters -= 8;
-		int textY = (int) Math.round(middleY - size * 0.43);
-		ui.gameText(name, middleX - ui.gameTextWidth(name, letters) / 2, textY, letters, color(now) | BLACK, true);
+		// It stays within the lens, on a dark plate because the sky can have any color.
+		while (letters > 8 && ui.gameTextWidth(name, letters) > size * 0.66) letters -= 8;
+		int textHeight = Math.max(1, Math.round(letters / 8f)) * 8;
+		int textY = (int) Math.round(middleY - size * 0.325 - textHeight / 2.0);
+		int plate = ui.gameTextWidth(name, letters) + textHeight;
+		ui.round(middleX - plate / 2, textY - textHeight / 3, plate, textHeight + 2 * (textHeight / 3), textHeight / 3, 0xC0101014);
+		ui.gameText(name, middleX - ui.gameTextWidth(name, letters) / 2, textY, letters, Motion.mix(color(now), 0xFFFFFFFF, 0.3) | BLACK, true);
 		if (landed) drawOthers(ui, middleX, (int) Math.round(middleY + size / 2 + size * 0.03), size);
 		ui.endLayer();
+	}
+
+	/** The items that roll by. @param radius of the lens that they are in, or 0 for the strip behind it */
+	private void strip(Ui ui, int middleX, int middleY, double radius, double at, double w, double h, double step, double iconSize, double flash) {
+		double reach = radius > 0 ? radius : middleX;
+		int from = Math.max(0, (int) Math.floor(at - reach / step) - 1);
+		int to = Math.min(strip.size(), (int) Math.ceil(at + reach / step) + 1);
+		double line = Math.max(2, Math.round(h * 0.055));
+		double y = Math.round(middleY - h / 2);
+		for (int i = from; i < to; i++) {
+			Prize prize = strip.get(i);
+			double x = middleX + (i - at) * step;
+			boolean chosen = landed && i == CaseLoot.TARGET;
+			// The others step back when it has stopped.
+			double lit = (radius > 0 ? 1 : 0.7) * (landed && !chosen ? 0.45 : 1);
+			int color = color(prize);
+			ui.lensSlope(middleX, middleY, radius, x, y, w, h, 0x70101014, 0xB0101014);
+			ui.lensSlope(middleX, middleY, radius, x, y, w, h - line, Motion.fade(color, 0.05 * lit), Motion.fade(color, (chosen ? 0.6 + 0.4 * flash : 0.55) * lit));
+			ui.lensSlope(middleX, middleY, radius, x, y + h - line, w, line, Motion.fade(color, lit), Motion.fade(color, lit));
+			double icon = iconSize * (chosen ? 1 + 0.16 * Motion.back(Math.clamp((since - COME - ROLL) / 350, 0, 1)) : 1);
+			ui.lensIcon(middleX, middleY, radius, prize.icon(), x + (w - icon) / 2, y + (h - line - icon) / 2, icon, lit);
+		}
 	}
 
 	/** What else was dropped, in rows under the lens. */
@@ -182,10 +177,11 @@ final class CaseView {
 			Prize prize = others.get(i);
 			int color = color(prize);
 			int line = Math.max(1, cell / 16);
+			ui.fillPlain(x, top, cell, cell, 0xD0101014);
 			ui.slope(x, top, cell, cell - line, Motion.fade(color, 0.1), Motion.fade(color, 0.5));
 			ui.fillPlain(x, top + cell - line, cell, line, color);
 			int icon = (int) (cell * 0.7);
-			ui.icon(prize.icon(), x + (cell - icon) / 2, top + (cell - line - icon) / 2, icon);
+			ui.lensIcon(0, 0, 0, prize.icon(), x + (cell - icon) / 2.0, top + (cell - line - icon) / 2.0, icon, 1);
 			if (prize.count() > 1) {
 				String count = String.valueOf(prize.count());
 				ui.gameText(count, x + cell - ui.gameTextWidth(count, cell / 3) - 1, top + cell - line - cell / 3 - 1, cell / 3, 0xFFFFFFFF, true);

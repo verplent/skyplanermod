@@ -4,6 +4,7 @@ The MIT license in `LICENSE` covers the mod's own code. It does not cover the da
 
 - Recipes and item metadata: https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO , MIT (see NEU-LICENSE.txt), and the Hypixel API, https://api.hypixel.net/v2/resources/skyblock/
 - Item icons (`textures/icons.png`): the desktop planner's icons, from the Hypixel SkyBlock Wiki, https://hypixelskyblock.minecraft.wiki/ , skins on https://textures.minecraft.net/ and Minecraft's own textures. They belong to their respective owners.
+- Large items of the case openings (`textures/case-icons.png`): from the same wiki, put together by `scripts/make-case-icons.py`. They belong to their respective owners.
 - Heads of Aura, Nancy and Technoblade (`textures/heads.png`): from the same wiki. They belong to their respective owners.
 - Letters (`textures/font`): made from [Noto Sans](https://notofonts.github.io/) by The Noto Project Authors, and its symbols from Noto Sans Math and Noto Sans Symbols 2 by Google, all SIL Open Font License 1.1 (see NOTO-LICENSE.txt).
 - The networth (`Networth.java` and `planner-data/networth.json`): ported from [skyhelper-networth](https://github.com/Altpapier/SkyHelper-Networth) 2.13.0, Copyright (c) 2022 Altpapier, MIT (see `planner-data/networth-license.txt`). Prices come from https://github.com/SkyHelperBot/Prices while the game runs.

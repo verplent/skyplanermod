@@ -8,8 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.verplent.skyblockplanner.CaseLoot.Drop;
 import io.github.verplent.skyblockplanner.CaseLoot.Kind;
 import io.github.verplent.skyblockplanner.CaseLoot.Prize;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
 class CaseLootTest {
@@ -50,16 +55,24 @@ class CaseLootTest {
 	}
 
 	@Test
-	void everythingHasAnIcon() {
+	void everythingHasAnIcon() throws IOException {
+		Map<String, Integer> items = new TreeMap<>();
 		for (Kind kind : Kind.values()) {
 			for (String floor : List.of("F1", "F2", "F3", "F4", "F5", "F6", "F7", "M1", "M2", "M3", "M4", "M5", "M6", "M7")) {
 				for (String chest : List.of("Wood", "Gold", "Diamond", "Emerald", "Obsidian", "Bedrock Chest")) {
 					List<Prize> pool = LOOT.pool(kind, chest, floor);
 					assertTrue(pool.size() >= 5, kind + " " + floor + " " + chest);
-					for (Prize prize : pool) assertTrue(prize.icon() >= 0 && prize.chance() > 0, prize.toString());
+					for (Prize prize : pool) {
+						assertTrue(prize.icon() >= 0 && prize.chance() > 0, prize.toString());
+						items.put(prize.name(), prize.icon());
+					}
 				}
 			}
 		}
+		// For scripts/make-case-icons.py, which has to run again when this fails.
+		String list = System.getenv("SKYBLOCK_PLANNER_CASE_ITEMS");
+		if (list != null) Files.write(Path.of(list), items.entrySet().stream().map(item -> item.getValue() + "\t" + item.getKey()).toList());
+		items.forEach((name, icon) -> assertTrue(CaseLoot.sharpIcon(icon) >= 0, "No large picture of " + name));
 	}
 
 	@Test

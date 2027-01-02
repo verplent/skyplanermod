@@ -239,8 +239,7 @@ public final class Cases {
 
 	void draw(Ui ui, Screen over) {
 		Opening now = openings.peek();
-		// A menu blurs the game itself.
-		if (now != null && !(over instanceof CaseScreen)) now.view.draw(ui, over == null || over instanceof RollScreen);
+		if (now != null && !(over instanceof CaseScreen)) now.view.draw(ui);
 	}
 
 	/** Escape goes on to the item instead of opening the pause menu. Returns whether there was something to skip. */
