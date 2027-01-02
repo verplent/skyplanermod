@@ -48,6 +48,7 @@ public final class Market {
 	private final Set<String> unsold;
 	/** What was found before, because the page asks every frame. */
 	private final Map<String, Optional<Search>> known = new HashMap<>();
+	private final Map<String, Optional<Search>> knownNames = new HashMap<>();
 
 	private Market(Library library, File file) {
 		this.library = library;
@@ -67,6 +68,26 @@ public final class Market {
 	/** How to look an item up, or null for what players can't sell: mobs, NPCs and soulbound items. */
 	public Search search(Library.Entry entry) {
 		return entry == null ? null : known.computeIfAbsent(entry.id(), id -> Optional.ofNullable(find(entry))).orElse(null);
+	}
+
+	/** The same for a name of the planner's own pages, which also name enchantments, pets and rarities in short. */
+	public Search searchName(String name) {
+		return knownNames.computeIfAbsent(name, key -> Optional.ofNullable(findName(key))).orElse(null);
+	}
+
+	private Search findName(String name) {
+		if (!has(name)) name = name.replaceFirst(" (— \\w+|#?\\d+)$", "");
+		if (!has(name)) name = NOTE.matcher(name).replaceFirst("");
+		for (String known : List.of(name, name + " Pet", "Enchanted Book (" + name + ")", "Enchanted Book (" + name + " I)")) {
+			if (has(known)) return search(library.named(known));
+		}
+		// The library has one for each of its kinds, like Inferno Minion Fuel (Magma Cream).
+		String kind = name + " (";
+		return library.items().stream().filter(entry -> entry.n().startsWith(kind)).findFirst().map(this::search).orElse(null);
+	}
+
+	private boolean has(String name) {
+		return library.named(name) != null;
 	}
 
 	private Search find(Library.Entry entry) {
